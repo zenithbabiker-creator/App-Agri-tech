@@ -208,6 +208,24 @@ jobs:
           fi
           exit "$code"
 
+      - name: Run Android Lint (lintDebug)
+        id: lint_debug
+        if: steps.setup_android.outcome == 'success' && steps.setup_gradle.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          gradle -p "$ANDROID_DIR" lintDebug --stacktrace --no-daemon 2>&1 | tee "$REPORT_DIR/gradle-lint.log"
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 0 ]; then
+            echo "status=PASSED" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=FAILED" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+
       - name: Generate Detailed CI, Test & Backend Handoff Report (Markdown + JSON)
         id: report
         if: always()
@@ -224,6 +242,8 @@ jobs:
           DEBUG_BUILD_EXIT: ${{ steps.build_debug.outputs.exit_code || 'n/a' }}
           RELEASE_BUILD_STATUS: ${{ steps.build_release.outputs.status || 'SKIPPED' }}
           RELEASE_BUILD_EXIT: ${{ steps.build_release.outputs.exit_code || 'n/a' }}
+          LINT_STATUS: ${{ steps.lint_debug.outputs.status || 'SKIPPED' }}
+          LINT_EXIT: ${{ steps.lint_debug.outputs.exit_code || 'n/a' }}
           RELEASE_SIGNED: ${{ steps.signing.outputs.signed || 'false' }}
         run: |
           mkdir -p "$REPORT_DIR"
@@ -306,6 +326,10 @@ jobs:
                   "status": os.environ.get("RELEASE_BUILD_STATUS", "SKIPPED"),
                   "exitCode": os.environ.get("RELEASE_BUILD_EXIT", "n/a"),
               },
+              "lintDebug": {
+                  "status": os.environ.get("LINT_STATUS", "SKIPPED"),
+                  "exitCode": os.environ.get("LINT_EXIT", "n/a"),
+              },
           }
 
           # Collect error log tails if any step failed
@@ -313,6 +337,7 @@ jobs:
           log_map = [
               ("setupAndroidSdk", setup_steps["setupAndroidSdk"] == "FAILURE", os.path.join(report_dir, "setup-android.log")),
               ("unitTests", pipeline_status["unitTests"]["status"] == "FAILED", os.path.join(report_dir, "gradle-test.log")),
+              ("lintDebug", pipeline_status["lintDebug"]["status"] == "FAILED", os.path.join(report_dir, "gradle-lint.log")),
               ("debugBuild", pipeline_status["debugBuild"]["status"] == "FAILED", os.path.join(report_dir, "gradle-debug.log")),
               ("releaseBuild", pipeline_status["releaseBuild"]["status"] == "FAILED", os.path.join(report_dir, "gradle-release.log")),
           ]
@@ -549,6 +574,7 @@ jobs:
           lines.append(f"| وقت التوليد (UTC) | `{app_meta['generatedAtUtc']}` |")
           lines.append(f"| إعداد البيئة (`checkout` / `JDK` / `SDK` / `Gradle`) | `{setup_steps['checkout']}` / `{setup_steps['setupJava']}` / `{setup_steps['setupAndroidSdk']}` / `{setup_steps['setupGradle']}` |")
           lines.append(f"| حالة اختبارات الوحدة | **{pipeline_status['unitTests']['status']}** (`exit={pipeline_status['unitTests']['exitCode']}`) |")
+          lines.append(f"| حالة فحص Android Lint (`lintDebug`) | **{pipeline_status['lintDebug']['status']}** (`exit={pipeline_status['lintDebug']['exitCode']}`) |")
           lines.append(f"| حالة بناء Debug APK/AAB | **{pipeline_status['debugBuild']['status']}** (`exit={pipeline_status['debugBuild']['exitCode']}`) |")
           lines.append(f"| حالة بناء Release APK/AAB | **{pipeline_status['releaseBuild']['status']}** (`exit={pipeline_status['releaseBuild']['exitCode']}`) |")
           lines.append("")
@@ -708,6 +734,7 @@ jobs:
             ci-reports/
             android/app/build/test-results/testDebugUnitTest/
             android/app/build/reports/tests/testDebugUnitTest/
+            android/app/build/reports/lint-results-debug.*
             android/app/schemas/
           if-no-files-found: warn
           retention-days: 90
@@ -739,6 +766,10 @@ jobs:
           fi
           if [ "${{ github.event_name != 'workflow_dispatch' || inputs.build_release == true }}" = "true" ] && [ "${{ steps.build_release.outputs.status }}" != "PASSED" ]; then
             echo "::error::Release APK/AAB build did not pass (status=${{ steps.build_release.outputs.status || 'SKIPPED' }})."
+            failed=1
+          fi
+          if [ "${{ steps.lint_debug.outputs.status }}" != "PASSED" ]; then
+            echo "::error::Android Lint (lintDebug) did not pass (status=${{ steps.lint_debug.outputs.status || 'SKIPPED' }})."
             failed=1
           fi
           exit $failed

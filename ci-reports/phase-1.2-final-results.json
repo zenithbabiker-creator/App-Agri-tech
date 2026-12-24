@@ -1,0 +1,131 @@
+{
+  "project": "App-Agri-tech",
+  "phase": "1.2",
+  "repository": "https://github.com/zenithbabiker-creator/App-Agri-tech",
+  "branch": null,
+  "commitSha": null,
+  "gitConnected": false,
+  "generatedAtUtc": "2026-12-24T13:03:46.226173+00:00",
+  "finalStatus": "BLOCKED",
+  "sourceFix": {
+    "file": "android/app/src/main/java/sd/potato/ews/fieldapp/data/mapper/FarmEntityMapper.kt",
+    "line": 57,
+    "before": "locationCapturedAtEpochMs = locationCapturedAtEpochMs,",
+    "after": "locationCapturedAtEpochMs = locationCapturedAt,",
+    "allMappersRhsIssuesRemaining": 0,
+    "regressionTestFile": "android/app/src/test/java/sd/potato/ews/fieldapp/FarmEntityMapperTest.kt",
+    "regressionTestAdded": "maps nullable locationCapturedAt accurately in both directions"
+  },
+  "modifiedFiles": [
+    "android/app/src/main/java/sd/potato/ews/fieldapp/data/mapper/FarmEntityMapper.kt",
+    "android/app/src/test/java/sd/potato/ews/fieldapp/FarmEntityMapperTest.kt",
+    ".github/workflows/android.yml"
+  ],
+  "createdReports": [
+    "ci-reports/phase-1.2-farm-mapper-fix.md",
+    "ci-reports/phase-1.2-gradle-wrapper-verification.md",
+    "ci-reports/phase-1.2-room-schema-verification.md",
+    "ci-reports/phase-1.2-github-actions-results.md",
+    "ci-reports/phase-1.2-final-verification.md",
+    "ci-reports/phase-1.2-final-results.json"
+  ],
+  "gradleWrapper": {
+    "gradlewPresent": false,
+    "gradlewBatPresent": false,
+    "wrapperJarPresent": false,
+    "wrapperPropertiesPresent": true,
+    "configuredVersion": "8.9",
+    "ciWorkaround": "gradle/actions/setup-gradle@v4 (gradle-version: 8.9)"
+  },
+  "evidenceLayers": {
+    "staticInspection": "PASSED (0 mapper RHS issues, workflow bash-n & embedded Python compile OK)",
+    "localExecution": "BLOCKED (missing JDK 17, Gradle, Android SDK, .git)",
+    "githubActionsExecution": "NOT_EXECUTED_YET (workspace not connected to GitHub remote)"
+  },
+  "tests": {
+    "discoveredStaticSuites": 13,
+    "discoveredStaticMethods": 49,
+    "executed": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "file": "CsvAndFilterTest.kt",
+        "staticCount": 7,
+        "executed": false
+      },
+      {
+        "file": "DueFollowUpPolicyTest.kt",
+        "staticCount": 4,
+        "executed": false
+      },
+      {
+        "file": "ExpertReviewContractTest.kt",
+        "staticCount": 5,
+        "executed": false
+      },
+      {
+        "file": "FarmEntityMapperTest.kt",
+        "staticCount": 2,
+        "executed": false
+      },
+      {
+        "file": "FarmGeoJsonExporterTest.kt",
+        "staticCount": 2,
+        "executed": false
+      },
+      {
+        "file": "FarmValidatorTest.kt",
+        "staticCount": 3,
+        "executed": false
+      },
+      {
+        "file": "GeoJsonCodecTest.kt",
+        "staticCount": 4,
+        "executed": false
+      },
+      {
+        "file": "NumericInputNormalizerTest.kt",
+        "staticCount": 2,
+        "executed": false
+      },
+      {
+        "file": "SpatialContractTest.kt",
+        "staticCount": 3,
+        "executed": false
+      },
+      {
+        "file": "SyncPolicyTest.kt",
+        "staticCount": 7,
+        "executed": false
+      },
+      {
+        "file": "TreatmentRulesTest.kt",
+        "staticCount": 4,
+        "executed": false
+      },
+      {
+        "file": "UuidGeneratorTest.kt",
+        "staticCount": 3,
+        "executed": false
+      },
+      {
+        "file": "VisitRulesTest.kt",
+        "staticCount": 3,
+        "executed": false
+      }
+    ]
+  },
+  "builds": {
+    "debugCompilation": "NOT_VERIFIED",
+    "releaseCompilation": "NOT_VERIFIED",
+    "lintDebug": "NOT_VERIFIED",
+    "roomSchemaV5Generated": false,
+    "debugApk": "NOT_VERIFIED",
+    "releaseApk": "NOT_VERIFIED",
+    "debugAab": "NOT_VERIFIED",
+    "releaseAab": "NOT_VERIFIED"
+  },
+  "latestGithubActionsRun": null
+}
