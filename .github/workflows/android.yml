@@ -209,6 +209,7 @@ jobs:
           exit "$code"
 
       - name: Generate Detailed CI, Test & Backend Handoff Report (Markdown + JSON)
+        id: report
         if: always()
         shell: bash
         env:
@@ -654,6 +655,12 @@ jobs:
                   f.write(md_content + "\n")
 
           print(f"Generated {md_path} and {json_path}: {total_passed}/{total_tests} tests passed.")
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as f:
+                  f.write(f"total_tests={total_tests}\n")
+                  f.write(f"passed_tests={total_passed}\n")
+                  f.write(f"failed_tests={total_failures + total_errors}\n")
           PY
 
       - name: Upload Debug APK artifact
@@ -720,6 +727,10 @@ jobs:
           fi
           if [ "${{ steps.unit_tests.outputs.status }}" != "PASSED" ]; then
             echo "::error::Unit tests did not pass (status=${{ steps.unit_tests.outputs.status || 'SKIPPED' }}). See field-rep-ci-and-backend-handoff-reports artifact."
+            failed=1
+          fi
+          if [ "${{ steps.report.outputs.total_tests || '0' }}" -eq 0 ]; then
+            echo "::error::Zero JUnit test cases were executed — refusing to mark CI as PASSED."
             failed=1
           fi
           if [ "${{ steps.build_debug.outputs.status }}" != "PASSED" ]; then

@@ -1,0 +1,467 @@
+{
+  "project": "App-Agri-tech",
+  "phase": 1,
+  "repository": "https://github.com/zenithbabiker-creator/App-Agri-tech",
+  "branch": "main",
+  "generatedAtUtc": "2026-12-24T12:34:30.702722+00:00",
+  "finalStatus": "BLOCKED",
+  "finalStatusReason": "Local workspace lacks JDK 17, Gradle, Android SDK, .git, and GitHub API access. Dependency fix, media SHA-256 fix, CI guards, and all 9 Phase 1 reports are complete on disk; actual Gradle execution, JUnit test runs, Room 5.json export, and APK/AAB verification must run on GitHub Actions or Android Studio.",
+  "systemBoundaries": {
+    "systemA_android": "Audited and remediated locally (this repository, android/)",
+    "systemB_backend": "NOT_IMPLEMENTED_HERE (separate repository; handoff in ci-reports/phase-1-backend-handoff.md)",
+    "systemC_dashboard": "NOT_IMPLEMENTED_HERE (separate repository; handoff in ci-reports/phase-1-dashboard-handoff.md)"
+  },
+  "evidenceDiscrepancies": [
+    {
+      "type": "ci_run_identity",
+      "details": "Archived ci-report_fa5dc93c.json = runId 51552466430 / commit dbfd875819f7ebf35a5347e2b990b8fccb20b5e4 (SKIPPED). Pasted CI failure report = runId 51556003075 / commit 02cb75f4e21a99eeba571bb90549823a7ea8db29 (FAILED on material-icons-extended group). Separately supplied URL = runId 51581598918 (commit UNRESOLVED locally — no .git or GitHub API access)."
+    },
+    {
+      "type": "enum_nomenclature",
+      "details": "Prompt cited POOR_APPROXIMATE for <=35m; actual source (FieldEnums.kt, SpatialModels.kt, SpatialContractTest.kt) uses WEAK_APPROXIMATE."
+    },
+    {
+      "type": "api_contract_operations",
+      "details": "android/docs/API_CONTRACT.md lists CREATE|UPDATE|RESPOND; actual repositories emit CREATE_FARM, UPDATE_FARM, CREATE_FARM_BOUNDARY, CREATE_AFFECTED_AREA, CREATE_VISIT, UPDATE_VISIT, CREATE_VISIT_SYMPTOM, UPLOAD_VISIT_PHOTO, SUBMIT_REVIEW_REQUEST_RESPONSE, UPLOAD_REQUEST_ATTACHMENT, CREATE_TREATMENT, UPDATE_TREATMENT, CREATE_TREATMENT_FOLLOWUP, UPLOAD_FOLLOWUP_PHOTO."
+    }
+  ],
+  "appBaseline": {
+    "applicationId": "sd.potato.ews.fieldapp",
+    "versionName": "0.6.0-phase6",
+    "versionCode": 6,
+    "minSdk": 26,
+    "compileSdk": 35,
+    "targetSdk": 35,
+    "gradleVersion": "8.9",
+    "gradleWrapperScriptsPresent": false,
+    "agpVersion": "8.7.3",
+    "kotlinGradlePluginVersion": "2.0.21",
+    "kspVersion": "2.0.21-1.0.28",
+    "composeBomVersion": "2024.12.01",
+    "roomVersion": "2.6.1",
+    "workManagerVersion": "2.10.0",
+    "cameraXVersion": "1.4.1",
+    "networkClient": "java.net.HttpURLConnection"
+  },
+  "originalBlocker": {
+    "classification": "GRADLE_DEPENDENCY_RESOLUTION_FAILURE",
+    "isKotlinCompileError": false,
+    "error": "Could not find androidx.compose.material.icons:material-icons-extended:.",
+    "fix": "Changed group in android/gradle/libs.versions.toml:36 from androidx.compose.material.icons to androidx.compose.material (managed by compose-bom:2024.12.01).",
+    "status": "FIXED_IN_SOURCE_NOT_YET_VERIFIED_BY_GRADLE"
+  },
+  "additionalRemediations": [
+    "Fixed X-Content-SHA256 mismatch on compressed media uploads in OfflineFirstSyncRepository.kt and added optional X-Original-SHA256 header in SyncApiClient.kt.",
+    "URL-encoded installationId query parameter in HttpSyncApiClient.pullExpertReviews.",
+    "Hardened .github/workflows/android.yml with pre-installed SDK setup, step outcome diagnostics, failure log tails, and total_tests > 0 gate guard."
+  ],
+  "database": {
+    "roomDatabaseVersion": 5,
+    "exportSchemaConfigured": true,
+    "kspSchemaLocationConfigured": true,
+    "exportedSchemaFilesOnDisk": 0,
+    "destructiveMigrationsPresent": false,
+    "migrations": [
+      "MIGRATION_1_2",
+      "MIGRATION_2_3",
+      "MIGRATION_3_4",
+      "MIGRATION_4_5"
+    ],
+    "tables": [
+      "affected_areas",
+      "attachments",
+      "audit_log",
+      "devices",
+      "diagnoses",
+      "expert_reviews",
+      "farm_boundaries",
+      "farms",
+      "followup_photos",
+      "review_requests",
+      "sync_queue",
+      "treatment_followups",
+      "treatments",
+      "visit_photos",
+      "visit_symptoms",
+      "visits"
+    ],
+    "migrationTestsImplemented": false
+  },
+  "domainEnumsCount": 22,
+  "domainEnums": {
+    "LocationQuality": [
+      "EXACT",
+      "GOOD_APPROXIMATE",
+      "WEAK_APPROXIMATE",
+      "APPROXIMATE_ONLY"
+    ],
+    "BoundarySource": [
+      "GPS_WALK",
+      "MAP_DRAW",
+      "FARMER_ESTIMATE",
+      "APPROXIMATE_POINT_ONLY",
+      "IMPORTED",
+      "UNKNOWN"
+    ],
+    "PlantingDatePrecision": [
+      "EXACT_DAY",
+      "WEEK_ESTIMATE",
+      "MONTH_ESTIMATE",
+      "SEASON_ESTIMATE",
+      "UNKNOWN"
+    ],
+    "SyncStatus": [
+      "LOCAL_ONLY",
+      "PENDING_UPLOAD",
+      "UPLOADING",
+      "UPLOADED",
+      "FAILED",
+      "CONFLICT"
+    ],
+    "DiagnosisStatus": [
+      "UNEXAMINED",
+      "SUSPECTED",
+      "CONFIRMED",
+      "NO_CONFIRMED_DISEASE",
+      "INSUFFICIENT_DATA"
+    ],
+    "UserRole": [
+      "FIELD_REPRESENTATIVE",
+      "AGRICULTURAL_EXPERT",
+      "ADMINISTRATOR"
+    ],
+    "GeometryType": [
+      "POINT",
+      "POLYGON"
+    ],
+    "AffectedAreaType": [
+      "SYMPTOMATIC",
+      "SUSPECTED",
+      "APPARENTLY_IMPROVED",
+      "NEEDS_FOLLOWUP"
+    ],
+    "PotatoGrowthStage": [
+      "EMERGENCE",
+      "VEGETATIVE",
+      "TUBER_INITIATION",
+      "TUBER_BULKING",
+      "MATURATION",
+      "HARVEST",
+      "UNKNOWN"
+    ],
+    "SymptomStatus": [
+      "NO_VISIBLE_SYMPTOMS",
+      "EARLY_SYMPTOMS",
+      "CLEAR_SYMPTOMS",
+      "APPARENT_RECOVERY",
+      "UNKNOWN"
+    ],
+    "SymptomSeverity": [
+      "LOW",
+      "MODERATE",
+      "HIGH",
+      "UNKNOWN"
+    ],
+    "SymptomCategory": [
+      "LEAF",
+      "STEM",
+      "TUBER",
+      "CANOPY",
+      "SOIL_OR_WATER",
+      "NUTRIENT",
+      "OTHER"
+    ],
+    "PhotoSlotType": [
+      "FIELD_OVERVIEW",
+      "WHOLE_PLANT",
+      "LEAF",
+      "STEM",
+      "TUBER",
+      "ADDITIONAL_DETAIL"
+    ],
+    "ExpertReviewWorkflowStatus": [
+      "LOCAL_DRAFT",
+      "READY_TO_SEND",
+      "PENDING_SYNC",
+      "RECEIVED_BY_SERVER",
+      "PENDING_EXPERT_REVIEW",
+      "UNDER_REVIEW",
+      "EXPERT_REQUESTED_MORE_INFO",
+      "RETURNED_TO_REP",
+      "REVIEWED_UNCONFIRMED",
+      "DIAGNOSIS_CONFIRMED",
+      "CLOSED"
+    ],
+    "ConditionCategory": [
+      "DISEASE",
+      "PEST",
+      "NUTRIENT_DEFICIENCY",
+      "WATER_STRESS",
+      "ENVIRONMENTAL_STRESS",
+      "OTHER",
+      "UNKNOWN"
+    ],
+    "DiagnosisMethod": [
+      "IMAGE_AND_FIELD_REVIEW",
+      "FIELD_INSPECTION",
+      "LAB_ANALYSIS",
+      "OTHER",
+      "UNKNOWN"
+    ],
+    "ConfidenceLevel": [
+      "HIGH",
+      "MEDIUM",
+      "LOW",
+      "UNKNOWN"
+    ],
+    "ReviewRequestStatus": [
+      "OPEN_AWAITING_REP",
+      "RESPONDED_PENDING_SYNC",
+      "SENT_TO_EXPERT",
+      "CLOSED"
+    ],
+    "TreatmentType": [
+      "FUNGICIDE",
+      "BACTERICIDE",
+      "INSECTICIDE",
+      "BIOLOGICAL",
+      "FERTILIZER_OR_NUTRIENT",
+      "IRRIGATION_ADJUSTMENT",
+      "CULTURAL_PRACTICE",
+      "OTHER"
+    ],
+    "TreatmentStatus": [
+      "PLANNED",
+      "APPLIED",
+      "IN_PROGRESS",
+      "COMPLETED",
+      "CANCELLED"
+    ],
+    "TreatmentSource": [
+      "EXPERT_RECOMMENDATION",
+      "LOCAL_EXTENSION",
+      "FARMER_DECISION",
+      "UNKNOWN"
+    ],
+    "FollowUpOutcome": [
+      "APPARENT_IMPROVEMENT",
+      "PARTIAL_RECOVERY",
+      "NO_CHANGE",
+      "WORSENING",
+      "UNKNOWN"
+    ]
+  },
+  "tests": {
+    "staticSuitesOnDisk": 13,
+    "staticTestMethodsOnDisk": 48,
+    "executed": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "executionStatus": "NOT_VERIFIED_NO_JDK_GRADLE_LOCALLY",
+    "suites": [
+      {
+        "file": "CsvAndFilterTest.kt",
+        "staticTestMethodCount": 7,
+        "executed": false,
+        "methods": [
+          "escapeCell_handlesCommasQuotesAndNewlines",
+          "neutralizeFormula_protectsExcelWithoutCorruptingNumbers",
+          "buildUnifiedCsv_includesUtf8BomAndKeepsUnknownFieldsBlank",
+          "filterVisits_filtersByModeAndSearchQuery",
+          "filterTreatments_filtersByModeAndProductOrIngredient",
+          "computeFilledPhotoSlots_andIncompletePhotosFilter_countsDistinctActiveSlots",
+          "filterFarms_filtersBySyncAndDiagnosisStatus"
+        ]
+      },
+      {
+        "file": "DueFollowUpPolicyTest.kt",
+        "staticTestMethodCount": 4,
+        "executed": false,
+        "methods": [
+          "classifyUrgency_distinguishesOverdueDueSoonAndUpcoming",
+          "computeScheduledFollowUps_usesOnlyLatestRoundPerTreatment",
+          "computeScheduledFollowUps_excludesCompletedAndCancelledTreatments",
+          "filter_returnsMatchingUrgenciesAndSortsEarliestFirst"
+        ]
+      },
+      {
+        "file": "ExpertReviewContractTest.kt",
+        "staticTestMethodCount": 5,
+        "executed": false,
+        "methods": [
+          "fieldRepresentativeCannotAuthorOrConfirmDiagnosis",
+          "fieldRepresentativeCanRespondToExpertRequest",
+          "onlyAdministratorCanManageUsers",
+          "diagnosisDateValidationRejectsInvertedTimestamps",
+          "visitSupportsMultipleDiagnosesIncludingAbioticStresses"
+        ]
+      },
+      {
+        "file": "FarmEntityMapperTest.kt",
+        "staticTestMethodCount": 1,
+        "executed": false,
+        "methods": [
+          "preserves null optional fields and unexamined status across entity mapping"
+        ]
+      },
+      {
+        "file": "FarmGeoJsonExporterTest.kt",
+        "staticTestMethodCount": 2,
+        "executed": false,
+        "methods": [
+          "buildFeatureCollection_excludesMissingCoordinatesNeverFabricatesZero",
+          "buildFeatureCollection_includesFarmPointBoundaryAndAffectedArea"
+        ]
+      },
+      {
+        "file": "FarmValidatorTest.kt",
+        "staticTestMethodCount": 3,
+        "executed": false,
+        "methods": [
+          "allows saving farm when optional fields are omitted",
+          "rejects missing required fields",
+          "rejects partial coordinates when only latitude is provided"
+        ]
+      },
+      {
+        "file": "GeoJsonCodecTest.kt",
+        "staticTestMethodCount": 4,
+        "executed": false,
+        "methods": [
+          "encode and decode Point preserves WGS84 lon-lat ordering",
+          "encode and decode Polygon auto-closes ring and strips duplicate closing vertex on decode",
+          "computePolygonAreaHectares returns null for fewer than 3 vertices",
+          "distanceMeters matches local meter projection within tolerance"
+        ]
+      },
+      {
+        "file": "NumericInputNormalizerTest.kt",
+        "staticTestMethodCount": 2,
+        "executed": false,
+        "methods": [
+          "normalizeDecimal_convertsArabicIndicAndPersianDigitsAndSeparators",
+          "parseDoubleAndFloat_handleArabicInputsAndRejectGarbage"
+        ]
+      },
+      {
+        "file": "SpatialContractTest.kt",
+        "staticTestMethodCount": 3,
+        "executed": false,
+        "methods": [
+          "LocationQualityPolicy never auto-promotes any GPS fix to EXACT",
+          "SpatialValidator enforces at least 3 distinct points for polygons",
+          "SpatialValidator allows single valid WGS84 point and rejects out-of-range coordinates"
+        ]
+      },
+      {
+        "file": "SyncPolicyTest.kt",
+        "staticTestMethodCount": 7,
+        "executed": false,
+        "methods": [
+          "validateServerBaseUrl_allowsEmptyAndHttpsAndLocalhostDev",
+          "validateServerBaseUrl_rejectsInsecureRemoteHttpAndSpaces",
+          "classifyHttpStatus_mapsConflict409ToConflictNeverOverwrite",
+          "classifyHttpStatus_mapsSuccessRetryableAndPermanentErrors",
+          "shouldAutoRetry_neverRetriesConflictOrUploadedOrExhaustedItems",
+          "computeBackoffMinutes_growsExponentiallyAndCapsAtSixty",
+          "syncQueueFilters_separatesPendingFailedConflictAndUploaded"
+        ]
+      },
+      {
+        "file": "TreatmentRulesTest.kt",
+        "staticTestMethodCount": 4,
+        "executed": false,
+        "methods": [
+          "appliedTreatmentRequiresAppliedDateAndPositiveValues",
+          "treatmentDateCannotPrecedeLinkedVisitOrPlannedDate",
+          "followUpValidatesChronologyAndRequiresObservations",
+          "apparentImprovementNeverImpliesConfirmedRecovery"
+        ]
+      },
+      {
+        "file": "UuidGeneratorTest.kt",
+        "staticTestMethodCount": 3,
+        "executed": false,
+        "methods": [
+          "generateUuidV7 produces valid RFC 9562 version 7 variant 2 UUID",
+          "generateUuidV7 creates unique IDs across consecutive calls",
+          "deriveShortFarmCode is deterministic and separate from installation ID"
+        ]
+      },
+      {
+        "file": "VisitRulesTest.kt",
+        "staticTestMethodCount": 3,
+        "executed": false,
+        "methods": [
+          "exactly six standardized photo slots are defined",
+          "canDeleteLocalPhoto blocks deletion after upload begins or completes",
+          "validateVisitDates prevents symptom onset date after visit date"
+        ]
+      }
+    ]
+  },
+  "builds": {
+    "debugApk": "NOT_VERIFIED",
+    "debugAab": "NOT_VERIFIED",
+    "releaseApk": "NOT_VERIFIED",
+    "releaseAab": "NOT_VERIFIED",
+    "artifacts": []
+  },
+  "apiContract": {
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/api/v1/field/sync/push",
+        "operations": [
+          "CREATE_FARM",
+          "UPDATE_FARM",
+          "CREATE_FARM_BOUNDARY",
+          "CREATE_AFFECTED_AREA",
+          "CREATE_VISIT",
+          "UPDATE_VISIT",
+          "CREATE_VISIT_SYMPTOM",
+          "SUBMIT_REVIEW_REQUEST_RESPONSE",
+          "CREATE_TREATMENT",
+          "UPDATE_TREATMENT",
+          "CREATE_TREATMENT_FOLLOWUP"
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/field/media/upload",
+        "operations": [
+          "UPLOAD_VISIT_PHOTO",
+          "UPLOAD_REQUEST_ATTACHMENT",
+          "UPLOAD_FOLLOWUP_PHOTO"
+        ],
+        "headers": [
+          "Content-Type",
+          "Accept",
+          "Idempotency-Key",
+          "X-Installation-Id",
+          "X-Entity-Type",
+          "X-Entity-Id",
+          "X-Content-SHA256",
+          "X-Original-SHA256"
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/field/reviews/pull",
+        "queryParams": [
+          "installationId",
+          "since?"
+        ],
+        "readOnly": true
+      }
+    ],
+    "unresolvedGaps": [
+      "Authentication/Authorization (no Authorization Bearer token or login flow implemented in Android yet)",
+      "Pull endpoint pagination (cursor/limit/hasMore)",
+      "Server-side conflict resolution/merge endpoint for HTTP 409",
+      "Device registration endpoint",
+      "Upload max size & rate limiting policy"
+    ]
+  }
+}

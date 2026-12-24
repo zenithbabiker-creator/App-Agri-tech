@@ -9,6 +9,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 @Serializable
 data class SyncPushEnvelope(
@@ -107,7 +108,8 @@ interface SyncApiClient {
         installationId: String,
         file: File,
         sha256Checksum: String,
-        mimeType: String = "image/jpeg"
+        mimeType: String = "image/jpeg",
+        originalSha256Checksum: String? = null
     ): SyncHttpOutcome
 
     suspend fun pullExpertReviews(
@@ -186,7 +188,8 @@ class HttpSyncApiClient(
         installationId: String,
         file: File,
         sha256Checksum: String,
-        mimeType: String
+        mimeType: String,
+        originalSha256Checksum: String?
     ): SyncHttpOutcome {
         if (!file.exists() || file.length() <= 0L) {
             return SyncHttpOutcome.PermanentError(
@@ -215,6 +218,9 @@ class HttpSyncApiClient(
                 setRequestProperty("X-Entity-Type", entityType)
                 setRequestProperty("X-Entity-Id", entityId)
                 setRequestProperty("X-Content-SHA256", sha256Checksum)
+                if (!originalSha256Checksum.isNullOrBlank()) {
+                    setRequestProperty("X-Original-SHA256", originalSha256Checksum)
+                }
                 setFixedLengthStreamingMode(file.length())
             }
             try {
@@ -253,7 +259,7 @@ class HttpSyncApiClient(
 
         val cleanBase = baseUrl.trim().trimEnd('/')
         val query = buildString {
-            append("installationId=").append(installationId)
+            append("installationId=").append(URLEncoder.encode(installationId, Charsets.UTF_8.name()))
             if (sinceEpochMs != null) {
                 append("&since=").append(sinceEpochMs)
             }

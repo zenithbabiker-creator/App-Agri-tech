@@ -35,6 +35,9 @@ import sd.potato.ews.fieldapp.domain.model.SyncStatus
 import sd.potato.ews.fieldapp.domain.model.UserRole
 import sd.potato.ews.fieldapp.domain.repository.SyncRepository
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * Offline-first synchronization engine coordinating:
@@ -362,6 +365,7 @@ class OfflineFirstSyncRepository(
                 val photo = visitPhotoDao.getPhotoByIdOnce(item.entityId)
                     ?: return SyncHttpOutcome.PermanentError("تعذر العثور على سجل صورة الزيارة", 0)
                 val uploadFile = pickPreferredUploadFile(photo.compressedFilePath, photo.localFilePath)
+                val contentSha256 = resolveUploadSha256(uploadFile, photo.localFilePath, photo.sha256Checksum)
                 apiClient.uploadMediaFile(
                     baseUrl = baseUrl,
                     entityType = item.entityType,
@@ -369,13 +373,15 @@ class OfflineFirstSyncRepository(
                     queueId = item.queueId,
                     installationId = installationId,
                     file = uploadFile,
-                    sha256Checksum = photo.sha256Checksum
+                    sha256Checksum = contentSha256,
+                    originalSha256Checksum = photo.sha256Checksum
                 )
             }
             "ATTACHMENT" -> {
                 val attachment = attachmentDao.getAttachmentByIdOnce(item.entityId)
                     ?: return SyncHttpOutcome.PermanentError("تعذر العثور على سجل المرفق الإضافي", 0)
                 val uploadFile = pickPreferredUploadFile(attachment.compressedFilePath, attachment.localFilePath)
+                val contentSha256 = resolveUploadSha256(uploadFile, attachment.localFilePath, attachment.sha256Checksum)
                 apiClient.uploadMediaFile(
                     baseUrl = baseUrl,
                     entityType = item.entityType,
@@ -383,14 +389,16 @@ class OfflineFirstSyncRepository(
                     queueId = item.queueId,
                     installationId = installationId,
                     file = uploadFile,
-                    sha256Checksum = attachment.sha256Checksum,
-                    mimeType = attachment.mimeType
+                    sha256Checksum = contentSha256,
+                    mimeType = attachment.mimeType,
+                    originalSha256Checksum = attachment.sha256Checksum
                 )
             }
             "FOLLOWUP_PHOTO" -> {
                 val photo = followUpPhotoDao.getPhotoByIdOnce(item.entityId)
                     ?: return SyncHttpOutcome.PermanentError("تعذر العثور على سجل صورة المتابعة", 0)
                 val uploadFile = pickPreferredUploadFile(photo.compressedFilePath, photo.localFilePath)
+                val contentSha256 = resolveUploadSha256(uploadFile, photo.localFilePath, photo.sha256Checksum)
                 apiClient.uploadMediaFile(
                     baseUrl = baseUrl,
                     entityType = item.entityType,
@@ -398,7 +406,8 @@ class OfflineFirstSyncRepository(
                     queueId = item.queueId,
                     installationId = installationId,
                     file = uploadFile,
-                    sha256Checksum = photo.sha256Checksum
+                    sha256Checksum = contentSha256,
+                    originalSha256Checksum = photo.sha256Checksum
                 )
             }
             else -> {
@@ -424,6 +433,31 @@ class OfflineFirstSyncRepository(
             if (comp.exists() && comp.length() > 0L) return comp
         }
         return File(originalPath)
+    }
+
+    private fun resolveUploadSha256(
+        uploadFile: File,
+        originalPath: String,
+        originalSha256: String
+    ): String {
+        if (uploadFile.absolutePath == File(originalPath).absolutePath) {
+            return originalSha256
+        }
+        if (!uploadFile.exists() || uploadFile.length() <= 0L) {
+            return originalSha256
+        }
+        return runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(uploadFile).use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
+        }.getOrDefault(originalSha256)
     }
 
     private suspend fun updateLinkedEntitySyncStatus(
