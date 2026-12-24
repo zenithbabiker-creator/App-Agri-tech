@@ -1,0 +1,6 @@
+{
+  "name": "المندوب الزراعي — رصد أمراض البطاطس",
+  "description": "تطبيق Android أصلي (Kotlin + Jetpack Compose) للمندوب الزراعي ضمن نظام الإنذار المبكر عن أمراض وإجهادات البطاطس في السودان (المرحلة الأولى: أساس المشروع وقاعدة البيانات المحلية Offline-First).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,568 @@
+package sd.potato.ews.fieldapp.data.sync
+
+import androidx.room.withTransaction
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import sd.potato.ews.fieldapp.core.datastore.AppPreferencesDataStore
+import sd.potato.ews.fieldapp.core.id.UuidGenerator
+import sd.potato.ews.fieldapp.data.local.AppDatabase
+import sd.potato.ews.fieldapp.data.local.entity.AuditLogEntity
+import sd.potato.ews.fieldapp.data.local.entity.DiagnosisEntity
+import sd.potato.ews.fieldapp.data.local.entity.ExpertReviewEntity
+import sd.potato.ews.fieldapp.data.local.entity.ReviewRequestEntity
+import sd.potato.ews.fieldapp.data.local.entity.SyncQueueEntity
+import sd.potato.ews.fieldapp.data.remote.ServerDiagnosisDto
+import sd.potato.ews.fieldapp.data.remote.ServerExpertReviewDto
+import sd.potato.ews.fieldapp.data.remote.ServerReviewRequestDto
+import sd.potato.ews.fieldapp.data.remote.SyncApiClient
+import sd.potato.ews.fieldapp.data.remote.SyncPushEnvelope
+import sd.potato.ews.fieldapp.domain.model.ConditionCategory
+import sd.potato.ews.fieldapp.domain.model.ConfidenceLevel
+import sd.potato.ews.fieldapp.domain.model.DiagnosisMethod
+import sd.potato.ews.fieldapp.domain.model.DiagnosisStatus
+import sd.potato.ews.fieldapp.domain.model.ExpertReviewWorkflowStatus
+import sd.potato.ews.fieldapp.domain.model.ReviewRequestStatus
+import sd.potato.ews.fieldapp.domain.model.SyncHttpOutcome
+import sd.potato.ews.fieldapp.domain.model.SyncPolicy
+import sd.potato.ews.fieldapp.domain.model.SyncQueueItem
+import sd.potato.ews.fieldapp.domain.model.SyncQueueSummary
+import sd.potato.ews.fieldapp.domain.model.SyncRunReport
+import sd.potato.ews.fieldapp.domain.model.SyncStatus
+import sd.potato.ews.fieldapp.domain.model.UserRole
+import sd.potato.ews.fieldapp.domain.repository.SyncRepository
+import java.io.File
+
+/**
+ * Offline-first synchronization engine coordinating:
+ * 1. Idempotent JSON pushes from `sync_queue` using immutable entity UUIDs.
+ * 2. Checksum-verified binary photo uploads (never deleting local originals).
+ * 3. Read-only server pulls of expert diagnoses, reviews, and review requests.
+ * 4. Conservative conflict isolation (HTTP 409 -> CONFLICT, never silent overwrite).
+ */
+class OfflineFirstSyncRepository(
+    private val database: AppDatabase,
+    private val preferencesDataStore: AppPreferencesDataStore,
+    private val apiClient: SyncApiClient,
+    private val json: Json = Json {
+        encodeDefaults = true
+        ignoreUnknownKeys = true
+    }
+) : SyncRepository {
+
+    private val syncQueueDao = database.syncQueueDao()
+    private val auditLogDao = database.auditLogDao()
+    private val farmDao = database.farmDao()
+    private val farmBoundaryDao = database.farmBoundaryDao()
+    private val affectedAreaDao = database.affectedAreaDao()
+    private val visitDao = database.visitDao()
+    private val visitSymptomDao = database.visitSymptomDao()
+    private val visitPhotoDao = database.visitPhotoDao()
+    private val attachmentDao = database.attachmentDao()
+    private val treatmentDao = database.treatmentDao()
+    private val treatmentFollowUpDao = database.treatmentFollowUpDao()
+    private val followUpPhotoDao = database.followUpPhotoDao()
+    private val diagnosisDao = database.diagnosisDao()
+    private val expertReviewDao = database.expertReviewDao()
+    private val reviewRequestDao = database.reviewRequestDao()
+
+    override fun observeAllQueueItems(): Flow<List<SyncQueueItem>> {
+        return syncQueueDao.observeAllQueueItems().map { rows ->
+            rows.map { row ->
+                SyncQueueItem(
+                    queueId = row.queueId,
+                    entityType = row.entityType,
+                    entityId = row.entityId,
+                    operation = row.operation,
+                    syncStatus = row.syncStatus,
+                    retryCount = row.retryCount,
+                    lastError = row.lastError,
+                    createdAtEpochMs = row.createdAt,
+                    updatedAtEpochMs = row.updatedAt
+                )
+            }
+        }
+    }
+
+    override fun observeQueueSummary(): Flow<SyncQueueSummary> {
+        return combine(
+            syncQueueDao.observeCountByStatus(SyncStatus.PENDING_UPLOAD),
+            syncQueueDao.observeCountByStatus(SyncStatus.UPLOADING),
+            syncQueueDao.observeCountByStatus(SyncStatus.FAILED),
+            syncQueueDao.observeCountByStatus(SyncStatus.CONFLICT),
+            syncQueueDao.observeCountByStatus(SyncStatus.UPLOADED)
+        ) { pending, uploading, failed, conflict, uploaded ->
+            SyncQueueSummary(
+                pendingCount = pending,
+                uploadingCount = uploading,
+                failedCount = failed,
+                conflictCount = conflict,
+                uploadedCount = uploaded
+            )
+        }
+    }
+
+    override suspend fun retryQueueItem(queueId: String) {
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            val item = syncQueueDao.getQueueItemByIdOnce(queueId) ?: return@withTransaction
+            syncQueueDao.resetItemForManualRetry(queueId = queueId, updatedAt = now)
+            updateLinkedEntitySyncStatus(
+                entityType = item.entityType,
+                entityId = item.entityId,
+                newStatus = SyncStatus.PENDING_UPLOAD,
+                remoteRef = null,
+                now = now
+            )
+        }
+    }
+
+    override suspend fun retryAllFailedItems() {
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            val failedItems = syncQueueDao.getFailedItemsOnce()
+            syncQueueDao.resetAllFailedForRetry(updatedAt = now)
+            failedItems.forEach { item ->
+                updateLinkedEntitySyncStatus(
+                    entityType = item.entityType,
+                    entityId = item.entityId,
+                    newStatus = SyncStatus.PENDING_UPLOAD,
+                    remoteRef = null,
+                    now = now
+                )
+            }
+        }
+    }
+
+    override suspend fun runSyncOnce(): SyncRunReport {
+        val prefs = preferencesDataStore.preferencesFlow.first()
+        val installationId = preferencesDataStore.ensureInstallationId()
+        val baseUrl = prefs.apiBaseUrl.trim()
+
+        if (baseUrl.isEmpty()) {
+            return SyncRunReport(
+                wasConfigured = false,
+                message = "لم يُضبط رابط الخادم المركزي بعد — تظل جميع البيانات محفوظة محلياً بأمان."
+            )
+        }
+
+        val urlValidationError = SyncPolicy.validateServerBaseUrl(baseUrl)
+        if (urlValidationError != null) {
+            return SyncRunReport(
+                wasConfigured = false,
+                message = urlValidationError
+            )
+        }
+
+        var succeeded = 0
+        var failed = 0
+        var conflicts = 0
+        var skipped = 0
+
+        val actionable = syncQueueDao.getActionableItemsOnce(limit = 50)
+        for (item in actionable) {
+            if (!SyncPolicy.shouldAutoRetry(item.syncStatus, item.retryCount)) {
+                skipped++
+                continue
+            }
+
+            val now = System.currentTimeMillis()
+            syncQueueDao.updateQueueItemStatus(
+                queueId = item.queueId,
+                status = SyncStatus.UPLOADING,
+                retryCount = item.retryCount,
+                lastError = null,
+                updatedAt = now
+            )
+
+            val outcome = processQueueItem(baseUrl, installationId, item, now)
+            when (outcome) {
+                is SyncHttpOutcome.Success -> {
+                    succeeded++
+                    val finished = System.currentTimeMillis()
+                    database.withTransaction {
+                        syncQueueDao.updateQueueItemStatus(
+                            queueId = item.queueId,
+                            status = SyncStatus.UPLOADED,
+                            retryCount = item.retryCount,
+                            lastError = null,
+                            updatedAt = finished
+                        )
+                        updateLinkedEntitySyncStatus(
+                            entityType = item.entityType,
+                            entityId = item.entityId,
+                            newStatus = SyncStatus.UPLOADED,
+                            remoteRef = outcome.remoteRef,
+                            now = finished
+                        )
+                    }
+                }
+                is SyncHttpOutcome.Conflict -> {
+                    conflicts++
+                    val finished = System.currentTimeMillis()
+                    database.withTransaction {
+                        syncQueueDao.updateQueueItemStatus(
+                            queueId = item.queueId,
+                            status = SyncStatus.CONFLICT,
+                            retryCount = item.retryCount,
+                            lastError = outcome.arabicMessage,
+                            updatedAt = finished
+                        )
+                        updateLinkedEntitySyncStatus(
+                            entityType = item.entityType,
+                            entityId = item.entityId,
+                            newStatus = SyncStatus.CONFLICT,
+                            remoteRef = null,
+                            now = finished
+                        )
+                        auditLogDao.insertAuditLog(
+                            AuditLogEntity(
+                                auditId = UuidGenerator.generateUuidV7(),
+                                entityType = item.entityType,
+                                entityId = item.entityId,
+                                action = "SYNC_CONFLICT",
+                                actorName = prefs.representativeName.ifBlank { "النظام المحلي" },
+                                actorRole = prefs.role,
+                                installationId = installationId,
+                                detailsJson = json.encodeToString(
+                                    mapOf("queueId" to item.queueId, "error" to outcome.arabicMessage)
+                                ),
+                                createdAt = finished
+                            )
+                        )
+                    }
+                }
+                is SyncHttpOutcome.RetryableError -> {
+                    failed++
+                    val finished = System.currentTimeMillis()
+                    database.withTransaction {
+                        syncQueueDao.updateQueueItemStatus(
+                            queueId = item.queueId,
+                            status = SyncStatus.FAILED,
+                            retryCount = item.retryCount + 1,
+                            lastError = outcome.arabicMessage,
+                            updatedAt = finished
+                        )
+                        updateLinkedEntitySyncStatus(
+                            entityType = item.entityType,
+                            entityId = item.entityId,
+                            newStatus = SyncStatus.FAILED,
+                            remoteRef = null,
+                            now = finished
+                        )
+                    }
+                }
+                is SyncHttpOutcome.PermanentError -> {
+                    failed++
+                    val finished = System.currentTimeMillis()
+                    database.withTransaction {
+                        syncQueueDao.updateQueueItemStatus(
+                            queueId = item.queueId,
+                            status = SyncStatus.FAILED,
+                            retryCount = SyncPolicy.MAX_AUTO_RETRIES,
+                            lastError = outcome.arabicMessage,
+                            updatedAt = finished
+                        )
+                        updateLinkedEntitySyncStatus(
+                            entityType = item.entityType,
+                            entityId = item.entityId,
+                            newStatus = SyncStatus.FAILED,
+                            remoteRef = null,
+                            now = finished
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pull verified read-only expert reviews, diagnoses, and requests from the central server
+        var pulledDx = 0
+        var pulledReviews = 0
+        var pulledRequests = 0
+        var pullTime: Long? = null
+
+        val pullResult = apiClient.pullExpertReviews(
+            baseUrl = baseUrl,
+            installationId = installationId,
+            sinceEpochMs = prefs.lastServerPullAtEpochMs
+        )
+        pullResult.onSuccess { response ->
+            pullTime = response.serverTimeEpochMs
+            database.withTransaction {
+                response.diagnoses.forEach { dto ->
+                    if (farmDao.getFarmByIdOnce(dto.farmId) != null &&
+                        visitDao.getVisitByIdOnce(dto.visitId) != null
+                    ) {
+                        diagnosisDao.upsertFromServerSync(dto.toEntity())
+                        pulledDx++
+                    }
+                }
+                response.expertReviews.forEach { dto ->
+                    if (farmDao.getFarmByIdOnce(dto.farmId) != null &&
+                        visitDao.getVisitByIdOnce(dto.visitId) != null
+                    ) {
+                        expertReviewDao.upsertFromServerSync(dto.toEntity())
+                        pulledReviews++
+                    }
+                }
+                response.reviewRequests.forEach { dto ->
+                    if (farmDao.getFarmByIdOnce(dto.farmId) != null &&
+                        visitDao.getVisitByIdOnce(dto.visitId) != null
+                    ) {
+                        reviewRequestDao.upsertFromServerSync(dto.toEntity())
+                        pulledRequests++
+                    }
+                }
+            }
+        }
+
+        val finishedAt = System.currentTimeMillis()
+        preferencesDataStore.recordSyncTimestamp(
+            syncCompletedAtEpochMs = finishedAt,
+            serverPullAtEpochMs = pullTime
+        )
+
+        val summaryMessage = buildString {
+            append("تمت المزامنة: رُفع $succeeded عنصر")
+            if (failed > 0) append("، فشل $failed")
+            if (conflicts > 0) append("، تعارض $conflicts")
+            if (pulledDx > 0 || pulledRequests > 0 || pulledReviews > 0) {
+                append("، ووصل من الخبير ($pulledDx تشخيص، $pulledReviews مراجعة، $pulledRequests طلب)")
+            }
+            if (pullResult.isFailure) {
+                append(" — تعذر جلب تحديثات الخبير حالياً")
+            }
+        }
+
+        return SyncRunReport(
+            succeededCount = succeeded,
+            failedCount = failed,
+            conflictCount = conflicts,
+            skippedCount = skipped,
+            pulledDiagnosesCount = pulledDx,
+            pulledReviewsCount = pulledReviews,
+            pulledRequestsCount = pulledRequests,
+            message = summaryMessage,
+            wasConfigured = true,
+            completedAtEpochMs = finishedAt
+        )
+    }
+
+    private suspend fun processQueueItem(
+        baseUrl: String,
+        installationId: String,
+        item: SyncQueueEntity,
+        now: Long
+    ): SyncHttpOutcome {
+        return when (item.entityType) {
+            "VISIT_PHOTO" -> {
+                val photo = visitPhotoDao.getPhotoByIdOnce(item.entityId)
+                    ?: return SyncHttpOutcome.PermanentError("تعذر العثور على سجل صورة الزيارة", 0)
+                val uploadFile = pickPreferredUploadFile(photo.compressedFilePath, photo.localFilePath)
+                apiClient.uploadMediaFile(
+                    baseUrl = baseUrl,
+                    entityType = item.entityType,
+                    entityId = photo.photoId,
+                    queueId = item.queueId,
+                    installationId = installationId,
+                    file = uploadFile,
+                    sha256Checksum = photo.sha256Checksum
+                )
+            }
+            "ATTACHMENT" -> {
+                val attachment = attachmentDao.getAttachmentByIdOnce(item.entityId)
+                    ?: return SyncHttpOutcome.PermanentError("تعذر العثور على سجل المرفق الإضافي", 0)
+                val uploadFile = pickPreferredUploadFile(attachment.compressedFilePath, attachment.localFilePath)
+                apiClient.uploadMediaFile(
+                    baseUrl = baseUrl,
+                    entityType = item.entityType,
+                    entityId = attachment.attachmentId,
+                    queueId = item.queueId,
+                    installationId = installationId,
+                    file = uploadFile,
+                    sha256Checksum = attachment.sha256Checksum,
+                    mimeType = attachment.mimeType
+                )
+            }
+            "FOLLOWUP_PHOTO" -> {
+                val photo = followUpPhotoDao.getPhotoByIdOnce(item.entityId)
+                    ?: return SyncHttpOutcome.PermanentError("تعذر العثور على سجل صورة المتابعة", 0)
+                val uploadFile = pickPreferredUploadFile(photo.compressedFilePath, photo.localFilePath)
+                apiClient.uploadMediaFile(
+                    baseUrl = baseUrl,
+                    entityType = item.entityType,
+                    entityId = photo.photoId,
+                    queueId = item.queueId,
+                    installationId = installationId,
+                    file = uploadFile,
+                    sha256Checksum = photo.sha256Checksum
+                )
+            }
+            else -> {
+                apiClient.pushEntity(
+                    baseUrl = baseUrl,
+                    envelope = SyncPushEnvelope(
+                        queueId = item.queueId,
+                        entityType = item.entityType,
+                        entityId = item.entityId,
+                        operation = item.operation,
+                        installationId = installationId,
+                        payloadJson = item.payloadJson,
+                        sentAtEpochMs = now
+                    )
+                )
+            }
+        }
+    }
+
+    private fun pickPreferredUploadFile(compressedPath: String?, originalPath: String): File {
+        if (!compressedPath.isNullOrBlank()) {
+            val comp = File(compressedPath)
+            if (comp.exists() && comp.length() > 0L) return comp
+        }
+        return File(originalPath)
+    }
+
+    private suspend fun updateLinkedEntitySyncStatus(
+        entityType: String,
+        entityId: String,
+        newStatus: SyncStatus,
+        remoteRef: String?,
+        now: Long
+    ) {
+        when (entityType) {
+            "FARM" -> farmDao.updateSyncStatus(entityId, newStatus, now)
+            "FARM_BOUNDARY" -> farmBoundaryDao.updateSyncStatus(entityId, newStatus, now)
+            "AFFECTED_AREA" -> affectedAreaDao.updateSyncStatus(entityId, newStatus, now)
+            "VISIT" -> visitDao.updateSyncStatus(entityId, newStatus, now)
+            "VISIT_SYMPTOM" -> visitSymptomDao.updateSyncStatus(entityId, newStatus, now)
+            "TREATMENT" -> treatmentDao.updateSyncStatus(entityId, newStatus, now)
+            "TREATMENT_FOLLOWUP" -> treatmentFollowUpDao.updateSyncStatus(entityId, newStatus, now)
+            "VISIT_PHOTO" -> {
+                if (newStatus == SyncStatus.UPLOADED) {
+                    visitPhotoDao.getPhotoByIdOnce(entityId)?.let { photo ->
+                        visitPhotoDao.updatePhoto(
+                            photo.copy(
+                                uploadStatus = SyncStatus.UPLOADED,
+                                remoteFileRef = remoteRef ?: photo.remoteFileRef,
+                                updatedAt = now
+                            )
+                        )
+                    }
+                } else {
+                    visitPhotoDao.updateUploadStatus(entityId, newStatus, now)
+                }
+            }
+            "ATTACHMENT" -> {
+                if (newStatus == SyncStatus.UPLOADED) {
+                    attachmentDao.getAttachmentByIdOnce(entityId)?.let { attachment ->
+                        attachmentDao.updateAttachment(
+                            attachment.copy(
+                                uploadStatus = SyncStatus.UPLOADED,
+                                remoteFileRef = remoteRef ?: attachment.remoteFileRef,
+                                updatedAt = now
+                            )
+                        )
+                    }
+                } else {
+                    attachmentDao.updateUploadStatus(entityId, newStatus, now)
+                }
+            }
+            "FOLLOWUP_PHOTO" -> {
+                if (newStatus == SyncStatus.UPLOADED) {
+                    followUpPhotoDao.getPhotoByIdOnce(entityId)?.let { photo ->
+                        followUpPhotoDao.updatePhoto(
+                            photo.copy(
+                                uploadStatus = SyncStatus.UPLOADED,
+                                remoteFileRef = remoteRef ?: photo.remoteFileRef,
+                                updatedAt = now
+                            )
+                        )
+                    }
+                } else {
+                    followUpPhotoDao.updateUploadStatus(entityId, newStatus, now)
+                }
+            }
+            "REVIEW_REQUEST" -> reviewRequestDao.updateSyncStatus(entityId, newStatus, now)
+            "REVIEW_REQUEST_RESPONSE" -> {
+                if (newStatus == SyncStatus.UPLOADED) {
+                    reviewRequestDao.getRequestByIdOnce(entityId)?.let { request ->
+                        reviewRequestDao.updateRequest(
+                            request.copy(
+                                status = ReviewRequestStatus.SENT_TO_EXPERT,
+                                syncStatus = SyncStatus.UPLOADED,
+                                updatedAt = now
+                            )
+                        )
+                    }
+                } else {
+                    reviewRequestDao.updateSyncStatus(entityId, newStatus, now)
+                }
+            }
+        }
+    }
+
+    private fun ServerDiagnosisDto.toEntity(): DiagnosisEntity = DiagnosisEntity(
+        diagnosisId = diagnosisId,
+        farmId = farmId,
+        visitId = visitId,
+        diagnosisStatus = parseEnum(diagnosisStatus, DiagnosisStatus.UNEXAMINED),
+        diseaseOrStressName = diseaseOrStressName,
+        conditionCategory = parseEnum(conditionCategory, ConditionCategory.UNKNOWN),
+        expertName = expertName,
+        expertExaminedAt = expertExaminedAtEpochMs,
+        diagnosisConfirmedAt = diagnosisConfirmedAtEpochMs,
+        diagnosisMethod = parseEnum(diagnosisMethod, DiagnosisMethod.UNKNOWN),
+        confidenceLevel = parseEnum(confidenceLevel, ConfidenceLevel.UNKNOWN),
+        expertNotes = expertNotes,
+        installationId = installationId,
+        createdAt = createdAtEpochMs,
+        updatedAt = updatedAtEpochMs,
+        createdBy = createdBy,
+        updatedBy = updatedBy,
+        syncStatus = SyncStatus.UPLOADED
+    )
+
+    private fun ServerExpertReviewDto.toEntity(): ExpertReviewEntity = ExpertReviewEntity(
+        reviewId = reviewId,
+        farmId = farmId,
+        visitId = visitId,
+        workflowStatus = parseEnum(workflowStatus, ExpertReviewWorkflowStatus.PENDING_EXPERT_REVIEW),
+        expertName = expertName,
+        reviewedAt = reviewedAtEpochMs,
+        summaryNotes = summaryNotes,
+        installationId = installationId,
+        createdAt = createdAtEpochMs,
+        updatedAt = updatedAtEpochMs,
+        createdBy = createdBy,
+        updatedBy = updatedBy,
+        syncStatus = SyncStatus.UPLOADED
+    )
+
+    private fun ServerReviewRequestDto.toEntity(): ReviewRequestEntity = ReviewRequestEntity(
+        requestId = requestId,
+        requestNumber = requestNumber,
+        farmId = farmId,
+        visitId = visitId,
+        expertName = expertName,
+        requestedAt = requestedAtEpochMs,
+        requestedDetails = requestedDetails,
+        status = parseEnum(status, ReviewRequestStatus.OPEN_AWAITING_REP),
+        repResponseText = repResponseText,
+        respondedAt = respondedAtEpochMs,
+        respondedBy = respondedBy,
+        installationId = installationId,
+        createdAt = createdAtEpochMs,
+        updatedAt = updatedAtEpochMs,
+        createdBy = createdBy,
+        updatedBy = updatedBy,
+        syncStatus = SyncStatus.UPLOADED
+    )
+
+    private inline fun <reified T : Enum<T>> parseEnum(raw: String, fallback: T): T {
+        return runCatching { enumValueOf<T>(raw) }.getOrDefault(fallback)
+    }
+}
