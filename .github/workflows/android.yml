@@ -34,24 +34,96 @@ jobs:
 
     steps:
       - name: Checkout repository
+        id: checkout
         uses: actions/checkout@v4
 
+      - name: Prepare report directory
+        shell: bash
+        run: mkdir -p "$REPORT_DIR"
+
       - name: Set up JDK 17
+        id: setup_java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure pre-installed Android SDK (API 35)
+        id: setup_android
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "Detected Android SDK directory: $SDK_DIR" | tee "$REPORT_DIR/setup-android.log"
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "ERROR: Android SDK directory not found at $SDK_DIR" | tee -a "$REPORT_DIR/setup-android.log"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$SDK_DIR" > "$ANDROID_DIR/local.properties"
+
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_DIR"/cmdline-tools/*/bin/sdkmanager \
+            "$SDK_DIR/tools/bin/sdkmanager"; do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "WARN: sdkmanager not found; relying on pre-installed SDK packages." | tee -a "$REPORT_DIR/setup-android.log"
+            ls -la "$SDK_DIR/platforms" "$SDK_DIR/build-tools" 2>&1 | tee -a "$REPORT_DIR/setup-android.log" || true
+          else
+            echo "Using sdkmanager: $SDKMANAGER" | tee -a "$REPORT_DIR/setup-android.log"
+            yes | "$SDKMANAGER" --licenses >> "$REPORT_DIR/setup-android.log" 2>&1 || true
+            NEEDED=()
+            if [ ! -d "$SDK_DIR/platforms/android-35" ]; then
+              NEEDED+=("platforms;android-35")
+            fi
+            if [ ! -d "$SDK_DIR/build-tools/35.0.0" ]; then
+              NEEDED+=("build-tools;35.0.0")
+            fi
+            if [ ${#NEEDED[@]} -gt 0 ]; then
+              echo "Installing missing SDK components: ${NEEDED[*]}" | tee -a "$REPORT_DIR/setup-android.log"
+              "$SDKMANAGER" "${NEEDED[@]}" 2>&1 | tee -a "$REPORT_DIR/setup-android.log"
+            else
+              echo "Required SDK components (platforms;android-35, build-tools;35.0.0) are already installed." | tee -a "$REPORT_DIR/setup-android.log"
+            fi
+          fi
+          echo "status=PASSED" >> "$GITHUB_OUTPUT"
 
       - name: Set up Gradle 8.9
+        id: setup_gradle
+        if: steps.setup_android.outcome == 'success'
+        continue-on-error: true
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
+          cache-read-only: false
+
+      - name: Verify Gradle & Java environment
+        id: env_check
+        if: steps.setup_android.outcome == 'success' && steps.setup_gradle.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            java -version 2>&1
+            echo "---"
+            gradle --version
+            echo "---"
+            echo "ANDROID_HOME=${ANDROID_HOME:-}"
+            ls -la "$ANDROID_HOME/platforms" 2>&1 || true
+          } | tee "$REPORT_DIR/env-check.log"
 
       - name: Prepare optional release signing from GitHub Secrets
         id: signing
+        if: steps.setup_android.outcome == 'success' && steps.setup_gradle.outcome == 'success'
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -71,42 +143,43 @@ jobs:
 
       - name: Run unit tests (testDebugUnitTest)
         id: unit_tests
-        working-directory: ${{ env.ANDROID_DIR }}
+        if: steps.setup_android.outcome == 'success' && steps.setup_gradle.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
           set +e
-          gradle testDebugUnitTest --stacktrace --no-daemon
-          code=$?
+          set -o pipefail
+          gradle -p "$ANDROID_DIR" testDebugUnitTest --stacktrace --no-daemon 2>&1 | tee "$REPORT_DIR/gradle-test.log"
+          code=${PIPESTATUS[0]}
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          if [ $code -eq 0 ]; then
+          if [ "$code" -eq 0 ]; then
             echo "status=PASSED" >> "$GITHUB_OUTPUT"
           else
             echo "status=FAILED" >> "$GITHUB_OUTPUT"
           fi
-          exit $code
+          exit "$code"
 
       - name: Build Debug APK & AAB
         id: build_debug
-        working-directory: ${{ env.ANDROID_DIR }}
+        if: steps.setup_android.outcome == 'success' && steps.setup_gradle.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
           set +e
-          gradle assembleDebug bundleDebug --stacktrace --no-daemon
-          code=$?
+          set -o pipefail
+          gradle -p "$ANDROID_DIR" assembleDebug bundleDebug --stacktrace --no-daemon 2>&1 | tee "$REPORT_DIR/gradle-debug.log"
+          code=${PIPESTATUS[0]}
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          if [ $code -eq 0 ]; then
+          if [ "$code" -eq 0 ]; then
             echo "status=PASSED" >> "$GITHUB_OUTPUT"
           else
             echo "status=FAILED" >> "$GITHUB_OUTPUT"
           fi
-          exit $code
+          exit "$code"
 
       - name: Build Release APK & AAB (Signed if secrets provided, otherwise Unsigned)
         id: build_release
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_release == true }}
-        working-directory: ${{ env.ANDROID_DIR }}
+        if: steps.setup_android.outcome == 'success' && steps.setup_gradle.outcome == 'success' && (github.event_name != 'workflow_dispatch' || inputs.build_release == true)
         continue-on-error: true
         shell: bash
         env:
@@ -115,33 +188,41 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set +e
+          set -o pipefail
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            gradle assembleRelease bundleRelease \
+            gradle -p "$ANDROID_DIR" assembleRelease bundleRelease \
               -Pandroid.injected.signing.store.file="${{ steps.signing.outputs.keystore_path }}" \
               -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$KEY_PASSWORD" \
-              --stacktrace --no-daemon
+              --stacktrace --no-daemon 2>&1 | tee "$REPORT_DIR/gradle-release.log"
           else
-            gradle assembleRelease bundleRelease --stacktrace --no-daemon
+            gradle -p "$ANDROID_DIR" assembleRelease bundleRelease --stacktrace --no-daemon 2>&1 | tee "$REPORT_DIR/gradle-release.log"
           fi
-          code=$?
+          code=${PIPESTATUS[0]}
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          if [ $code -eq 0 ]; then
+          if [ "$code" -eq 0 ]; then
             echo "status=PASSED" >> "$GITHUB_OUTPUT"
           else
             echo "status=FAILED" >> "$GITHUB_OUTPUT"
           fi
-          exit $code
+          exit "$code"
 
       - name: Generate Detailed CI, Test & Backend Handoff Report (Markdown + JSON)
         if: always()
         shell: bash
         env:
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome || 'skipped' }}
+          SETUP_JAVA_OUTCOME: ${{ steps.setup_java.outcome || 'skipped' }}
+          SETUP_ANDROID_OUTCOME: ${{ steps.setup_android.outcome || 'skipped' }}
+          SETUP_GRADLE_OUTCOME: ${{ steps.setup_gradle.outcome || 'skipped' }}
+          ENV_CHECK_OUTCOME: ${{ steps.env_check.outcome || 'skipped' }}
           UNIT_TEST_STATUS: ${{ steps.unit_tests.outputs.status || 'SKIPPED' }}
           UNIT_TEST_EXIT: ${{ steps.unit_tests.outputs.exit_code || 'n/a' }}
           DEBUG_BUILD_STATUS: ${{ steps.build_debug.outputs.status || 'SKIPPED' }}
+          DEBUG_BUILD_EXIT: ${{ steps.build_debug.outputs.exit_code || 'n/a' }}
           RELEASE_BUILD_STATUS: ${{ steps.build_release.outputs.status || 'SKIPPED' }}
+          RELEASE_BUILD_EXIT: ${{ steps.build_release.outputs.exit_code || 'n/a' }}
           RELEASE_SIGNED: ${{ steps.signing.outputs.signed || 'false' }}
         run: |
           mkdir -p "$REPORT_DIR"
@@ -160,10 +241,16 @@ jobs:
 
           def read_text(path):
               try:
-                  with open(path, encoding="utf-8") as f:
+                  with open(path, encoding="utf-8", errors="replace") as f:
                       return f.read()
               except OSError:
                   return ""
+
+          def tail_lines(path, count=60):
+              txt = read_text(path)
+              if not txt:
+                  return ""
+              return "\n".join(txt.splitlines()[-count:])
 
           def sha256_file(path):
               h = hashlib.sha256()
@@ -195,7 +282,44 @@ jobs:
               "generatedAtUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
           }
 
-          # 2. Artifacts summary (APK & AAB)
+          # 2. Pipeline step outcomes (including setup steps so root cause is never hidden)
+          setup_steps = {
+              "checkout": os.environ.get("CHECKOUT_OUTCOME", "skipped").upper(),
+              "setupJava": os.environ.get("SETUP_JAVA_OUTCOME", "skipped").upper(),
+              "setupAndroidSdk": os.environ.get("SETUP_ANDROID_OUTCOME", "skipped").upper(),
+              "setupGradle": os.environ.get("SETUP_GRADLE_OUTCOME", "skipped").upper(),
+              "envCheck": os.environ.get("ENV_CHECK_OUTCOME", "skipped").upper(),
+          }
+
+          pipeline_status = {
+              "setupSteps": setup_steps,
+              "unitTests": {
+                  "status": os.environ.get("UNIT_TEST_STATUS", "SKIPPED"),
+                  "exitCode": os.environ.get("UNIT_TEST_EXIT", "n/a"),
+              },
+              "debugBuild": {
+                  "status": os.environ.get("DEBUG_BUILD_STATUS", "SKIPPED"),
+                  "exitCode": os.environ.get("DEBUG_BUILD_EXIT", "n/a"),
+              },
+              "releaseBuild": {
+                  "status": os.environ.get("RELEASE_BUILD_STATUS", "SKIPPED"),
+                  "exitCode": os.environ.get("RELEASE_BUILD_EXIT", "n/a"),
+              },
+          }
+
+          # Collect error log tails if any step failed
+          failure_logs = {}
+          log_map = [
+              ("setupAndroidSdk", setup_steps["setupAndroidSdk"] == "FAILURE", os.path.join(report_dir, "setup-android.log")),
+              ("unitTests", pipeline_status["unitTests"]["status"] == "FAILED", os.path.join(report_dir, "gradle-test.log")),
+              ("debugBuild", pipeline_status["debugBuild"]["status"] == "FAILED", os.path.join(report_dir, "gradle-debug.log")),
+              ("releaseBuild", pipeline_status["releaseBuild"]["status"] == "FAILED", os.path.join(report_dir, "gradle-release.log")),
+          ]
+          for key, is_failed, log_path in log_map:
+              if is_failed and os.path.isfile(log_path):
+                  failure_logs[key] = tail_lines(log_path, count=60)
+
+          # 3. Artifacts summary (APK & AAB)
           release_signed = os.environ.get("RELEASE_SIGNED", "false") == "true"
           artifact_specs = [
               ("Debug APK", "android/app/build/outputs/apk/debug/*.apk", "debug-signed"),
@@ -231,7 +355,7 @@ jobs:
                       "sha256": None,
                   })
 
-          # 3. Parse JUnit XML unit test results
+          # 4. Parse JUnit XML unit test results
           xml_dir = os.path.join(android_dir, "app/build/test-results/testDebugUnitTest")
           xml_files = sorted(glob.glob(os.path.join(xml_dir, "TEST-*.xml")))
 
@@ -249,6 +373,7 @@ jobs:
               except ET.ParseError as exc:
                   suites.append({
                       "suiteName": os.path.basename(xf),
+                      "shortName": os.path.basename(xf),
                       "tests": 0,
                       "passed": 0,
                       "failures": 0,
@@ -325,7 +450,7 @@ jobs:
           total_passed = max(0, total_tests - total_failures - total_errors - total_skipped)
           pass_rate = round((total_passed / total_tests) * 100.0, 1) if total_tests > 0 else 0.0
 
-          # 4. Extract Backend & Admin Dashboard Handoff Metadata
+          # 5. Extract Backend & Admin Dashboard Handoff Metadata
           db_txt = read_text(os.path.join(java_root, "data/local/AppDatabase.kt"))
           db_version_m = re.search(r"version\s*=\s*(\d+)", db_txt)
           db_version = int(db_version_m.group(1)) if db_version_m else None
@@ -364,6 +489,9 @@ jobs:
               "DueFollowUpPolicyTest": "Latest follow-up round per active treatment (OVERDUE / DUE_SOON <=48h / UPCOMING).",
           }
 
+          schemas_dir = os.path.join(android_dir, "app/schemas")
+          exported_schemas = sorted(glob.glob(os.path.join(schemas_dir, "**/*.json"), recursive=True))
+
           backend_handoff = {
               "apiContractPath": "android/docs/API_CONTRACT.md",
               "endpoints": [
@@ -374,23 +502,16 @@ jobs:
               "roomDatabaseVersion": db_version,
               "registeredMigrations": migrations,
               "roomTables": room_tables,
-              "exportedRoomSchemasDir": "android/app/schemas/" if os.path.isdir(os.path.join(android_dir, "app/schemas")) else None,
+              "exportedRoomSchemasDir": "android/app/schemas/" if exported_schemas else None,
+              "exportedRoomSchemaFiles": exported_schemas,
               "domainEnums": enums_map,
               "testContractMapping": suite_backend_notes,
-          }
-
-          pipeline_status = {
-              "unitTests": {
-                  "status": os.environ.get("UNIT_TEST_STATUS", "UNKNOWN"),
-                  "exitCode": os.environ.get("UNIT_TEST_EXIT", "n/a"),
-              },
-              "debugBuild": os.environ.get("DEBUG_BUILD_STATUS", "UNKNOWN"),
-              "releaseBuild": os.environ.get("RELEASE_BUILD_STATUS", "UNKNOWN"),
           }
 
           report_json = {
               "app": app_meta,
               "pipeline": pipeline_status,
+              "failureLogTails": failure_logs,
               "artifacts": artifacts,
               "testSummary": {
                   "suitesCount": len(suites),
@@ -410,7 +531,7 @@ jobs:
           with open(json_path, "w", encoding="utf-8") as f:
               json.dump(report_json, f, ensure_ascii=False, indent=2)
 
-          # 5. Build Markdown report (Arabic + structured English technical keys for Backend AI Agent)
+          # 6. Build Markdown report
           lines = []
           lines.append("# تقرير بناء تطبيق المندوب الزراعي ونتائج الاختبارات (تسليم للباكند ولوحة التحكم)")
           lines.append("")
@@ -425,10 +546,22 @@ jobs:
           lines.append(f"| الفرع / الـ Commit | `{app_meta['branch']}` / `{app_meta['commitSha'][:12]}` |")
           lines.append(f"| المشغّل / رقم التشغيل | `{app_meta['eventName']}` / `{app_meta['runId']}` |")
           lines.append(f"| وقت التوليد (UTC) | `{app_meta['generatedAtUtc']}` |")
+          lines.append(f"| إعداد البيئة (`checkout` / `JDK` / `SDK` / `Gradle`) | `{setup_steps['checkout']}` / `{setup_steps['setupJava']}` / `{setup_steps['setupAndroidSdk']}` / `{setup_steps['setupGradle']}` |")
           lines.append(f"| حالة اختبارات الوحدة | **{pipeline_status['unitTests']['status']}** (`exit={pipeline_status['unitTests']['exitCode']}`) |")
-          lines.append(f"| حالة بناء Debug APK/AAB | **{pipeline_status['debugBuild']}** |")
-          lines.append(f"| حالة بناء Release APK/AAB | **{pipeline_status['releaseBuild']}** |")
+          lines.append(f"| حالة بناء Debug APK/AAB | **{pipeline_status['debugBuild']['status']}** (`exit={pipeline_status['debugBuild']['exitCode']}`) |")
+          lines.append(f"| حالة بناء Release APK/AAB | **{pipeline_status['releaseBuild']['status']}** (`exit={pipeline_status['releaseBuild']['exitCode']}`) |")
           lines.append("")
+
+          if failure_logs:
+              lines.append("## 1.1. مقتطفات أخطاء البناء / الإعداد")
+              lines.append("")
+              for k, tail in failure_logs.items():
+                  lines.append(f"### خطأ في `{k}` (آخر 60 سطراً)")
+                  lines.append("")
+                  lines.append("```text")
+                  lines.append(tail)
+                  lines.append("```")
+                  lines.append("")
 
           lines.append("## 2. مخرجات البناء (APK & AAB)")
           lines.append("")
@@ -459,7 +592,12 @@ jobs:
           lines.append("## 4. تفاصيل كل اختبار (مهم لوكيل الباكند ولوحة التحكم)")
           lines.append("")
           if not suites:
-              lines.append("لم يُعثر على ملفات JUnit XML في `android/app/build/test-results/testDebugUnitTest/`.")
+              if pipeline_status["unitTests"]["status"] == "SKIPPED":
+                  lines.append(f"تم تخطي اختبارات الوحدة بسبب تعثّر خطوة إعداد سابقة (`SDK={setup_steps['setupAndroidSdk']}`, `Gradle={setup_steps['setupGradle']}`). راجع قسم مقتطفات الأخطاء أعلاه أو سجلات التشغيل.")
+              elif pipeline_status["unitTests"]["status"] == "FAILED":
+                  lines.append("فشلت خطوة `testDebugUnitTest` قبل إنتاج ملفات JUnit XML (غالباً خطأ ترجمة Kotlin/KSP/Gradle). راجع `gradle-test.log` أعلاه.")
+              else:
+                  lines.append("لم يُعثر على ملفات JUnit XML في `android/app/build/test-results/testDebugUnitTest/`.")
               lines.append("")
           for s in suites:
               short = s.get("shortName", s["suiteName"])
@@ -489,6 +627,7 @@ jobs:
           lines.append(f"- ملف عقد الـ REST API الكامل: **`{backend_handoff['apiContractPath']}`**")
           lines.append(f"- إصدار قاعدة بيانات Room: **`v{db_version}`** • الهجرات المسجلة: `{', '.join(migrations)}`")
           lines.append(f"- جداول SQLite (`{len(room_tables)}`): `{', '.join(room_tables)}`")
+          lines.append(f"- مخططات Room المصدَّرة: `{len(exported_schemas)}` ملف داخل `android/app/schemas/`")
           lines.append("- التقرير البرمجي القابل للقراءة الآلية: **`ci-reports/ci-report.json`** (داخل أرتيفاكت التقارير).")
           lines.append("")
           lines.append("### نقاط الاتصال المطلوب تنفيذها في الباكند")
@@ -553,14 +692,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Upload CI, Test & Backend Handoff Reports (+ Room Schemas)
+      - name: Upload CI, Test, Logs & Backend Handoff Reports (+ Room Schemas)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: field-rep-ci-and-backend-handoff-reports
           path: |
-            ci-reports/ci-report.md
-            ci-reports/ci-report.json
+            ci-reports/
             android/app/build/test-results/testDebugUnitTest/
             android/app/build/reports/tests/testDebugUnitTest/
             android/app/schemas/
@@ -572,16 +710,24 @@ jobs:
         shell: bash
         run: |
           failed=0
+          if [ "${{ steps.setup_android.outcome }}" != "success" ]; then
+            echo "::error::Android SDK configuration failed (see ci-reports/setup-android.log)."
+            failed=1
+          fi
+          if [ "${{ steps.setup_gradle.outcome }}" != "success" ]; then
+            echo "::error::Gradle 8.9 setup failed."
+            failed=1
+          fi
           if [ "${{ steps.unit_tests.outputs.status }}" != "PASSED" ]; then
-            echo "::error::Unit tests failed (see field-rep-ci-and-backend-handoff-reports artifact and Job Summary)."
+            echo "::error::Unit tests did not pass (status=${{ steps.unit_tests.outputs.status || 'SKIPPED' }}). See field-rep-ci-and-backend-handoff-reports artifact."
             failed=1
           fi
           if [ "${{ steps.build_debug.outputs.status }}" != "PASSED" ]; then
-            echo "::error::Debug APK/AAB build failed."
+            echo "::error::Debug APK/AAB build did not pass (status=${{ steps.build_debug.outputs.status || 'SKIPPED' }})."
             failed=1
           fi
           if [ "${{ github.event_name != 'workflow_dispatch' || inputs.build_release == true }}" = "true" ] && [ "${{ steps.build_release.outputs.status }}" != "PASSED" ]; then
-            echo "::error::Release APK/AAB build failed."
+            echo "::error::Release APK/AAB build did not pass (status=${{ steps.build_release.outputs.status || 'SKIPPED' }})."
             failed=1
           fi
           exit $failed

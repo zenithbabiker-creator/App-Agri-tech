@@ -1,0 +1,303 @@
+{
+  "app": {
+    "applicationId": "sd.potato.ews.fieldapp",
+    "versionCode": "6",
+    "versionName": "0.6.0-phase6",
+    "minSdk": "26",
+    "targetSdk": "35",
+    "compileSdk": "35",
+    "jdkVersion": "17",
+    "gradleVersion": "8.9",
+    "repository": "zenithbabiker-creator/App-Agri-tech",
+    "branch": "main",
+    "commitSha": "dbfd875819f7ebf35a5347e2b990b8fccb20b5e4",
+    "eventName": "push",
+    "runId": "51552466430",
+    "generatedAtUtc": "2026-12-24T09:09:54.181113+00:00"
+  },
+  "pipeline": {
+    "unitTests": {
+      "status": "SKIPPED",
+      "exitCode": "n/a"
+    },
+    "debugBuild": "SKIPPED",
+    "releaseBuild": "SKIPPED"
+  },
+  "artifacts": [
+    {
+      "label": "Debug APK",
+      "path": "android/app/build/outputs/apk/debug/*.apk",
+      "fileName": null,
+      "exists": false,
+      "signing": "debug-signed",
+      "sizeBytes": 0,
+      "sizeMb": 0.0,
+      "sha256": null
+    },
+    {
+      "label": "Debug AAB",
+      "path": "android/app/build/outputs/bundle/debug/*.aab",
+      "fileName": null,
+      "exists": false,
+      "signing": "debug-signed",
+      "sizeBytes": 0,
+      "sizeMb": 0.0,
+      "sha256": null
+    },
+    {
+      "label": "Release APK",
+      "path": "android/app/build/outputs/apk/release/*.apk",
+      "fileName": null,
+      "exists": false,
+      "signing": "unsigned",
+      "sizeBytes": 0,
+      "sizeMb": 0.0,
+      "sha256": null
+    },
+    {
+      "label": "Release AAB",
+      "path": "android/app/build/outputs/bundle/release/*.aab",
+      "fileName": null,
+      "exists": false,
+      "signing": "unsigned",
+      "sizeBytes": 0,
+      "sizeMb": 0.0,
+      "sha256": null
+    }
+  ],
+  "testSummary": {
+    "suitesCount": 0,
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passRatePercent": 0.0,
+    "totalDurationSeconds": 0.0
+  },
+  "testSuites": [],
+  "backendHandoff": {
+    "apiContractPath": "android/docs/API_CONTRACT.md",
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/api/v1/field/sync/push",
+        "purpose": "Idempotent JSON record push (uses Idempotency-Key, X-Installation-Id, returns 409 on conflict)"
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/field/media/upload",
+        "purpose": "Binary image/attachment upload (uses X-Entity-Type, X-Entity-Id, X-Content-SHA256)"
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/field/reviews/pull",
+        "purpose": "Read-only pull of diagnoses, expertReviews, and reviewRequests filtered by installationId & since"
+      }
+    ],
+    "roomDatabaseVersion": 5,
+    "registeredMigrations": [
+      "MIGRATION_1_2",
+      "MIGRATION_2_3",
+      "MIGRATION_3_4",
+      "MIGRATION_4_5"
+    ],
+    "roomTables": [
+      "affected_areas",
+      "attachments",
+      "audit_log",
+      "devices",
+      "diagnoses",
+      "expert_reviews",
+      "farm_boundaries",
+      "farms",
+      "followup_photos",
+      "review_requests",
+      "sync_queue",
+      "treatment_followups",
+      "treatments",
+      "visit_photos",
+      "visit_symptoms",
+      "visits"
+    ],
+    "exportedRoomSchemasDir": null,
+    "domainEnums": {
+      "LocationQuality": [
+        "EXACT",
+        "GOOD_APPROXIMATE",
+        "WEAK_APPROXIMATE",
+        "APPROXIMATE_ONLY"
+      ],
+      "BoundarySource": [
+        "GPS_WALK",
+        "MAP_DRAW",
+        "FARMER_ESTIMATE",
+        "APPROXIMATE_POINT_ONLY",
+        "IMPORTED",
+        "UNKNOWN"
+      ],
+      "PlantingDatePrecision": [
+        "EXACT_DAY",
+        "WEEK_ESTIMATE",
+        "MONTH_ESTIMATE",
+        "SEASON_ESTIMATE",
+        "UNKNOWN"
+      ],
+      "SyncStatus": [
+        "LOCAL_ONLY",
+        "PENDING_UPLOAD",
+        "UPLOADING",
+        "UPLOADED",
+        "FAILED",
+        "CONFLICT"
+      ],
+      "DiagnosisStatus": [
+        "UNEXAMINED",
+        "SUSPECTED",
+        "CONFIRMED",
+        "NO_CONFIRMED_DISEASE",
+        "INSUFFICIENT_DATA"
+      ],
+      "UserRole": [
+        "FIELD_REPRESENTATIVE",
+        "AGRICULTURAL_EXPERT",
+        "ADMINISTRATOR"
+      ],
+      "GeometryType": [
+        "POINT",
+        "POLYGON"
+      ],
+      "AffectedAreaType": [
+        "SYMPTOMATIC",
+        "SUSPECTED",
+        "APPARENTLY_IMPROVED",
+        "NEEDS_FOLLOWUP"
+      ],
+      "PotatoGrowthStage": [
+        "EMERGENCE",
+        "VEGETATIVE",
+        "TUBER_INITIATION",
+        "TUBER_BULKING",
+        "MATURATION",
+        "HARVEST",
+        "UNKNOWN"
+      ],
+      "SymptomStatus": [
+        "NO_VISIBLE_SYMPTOMS",
+        "EARLY_SYMPTOMS",
+        "CLEAR_SYMPTOMS",
+        "APPARENT_RECOVERY",
+        "UNKNOWN"
+      ],
+      "SymptomSeverity": [
+        "LOW",
+        "MODERATE",
+        "HIGH",
+        "UNKNOWN"
+      ],
+      "SymptomCategory": [
+        "LEAF",
+        "STEM",
+        "TUBER",
+        "CANOPY",
+        "SOIL_OR_WATER",
+        "NUTRIENT",
+        "OTHER"
+      ],
+      "PhotoSlotType": [
+        "FIELD_OVERVIEW",
+        "WHOLE_PLANT",
+        "LEAF",
+        "STEM",
+        "TUBER",
+        "ADDITIONAL_DETAIL"
+      ],
+      "ExpertReviewWorkflowStatus": [
+        "LOCAL_DRAFT",
+        "READY_TO_SEND",
+        "PENDING_SYNC",
+        "RECEIVED_BY_SERVER",
+        "PENDING_EXPERT_REVIEW",
+        "UNDER_REVIEW",
+        "EXPERT_REQUESTED_MORE_INFO",
+        "RETURNED_TO_REP",
+        "REVIEWED_UNCONFIRMED",
+        "DIAGNOSIS_CONFIRMED",
+        "CLOSED"
+      ],
+      "ConditionCategory": [
+        "DISEASE",
+        "PEST",
+        "NUTRIENT_DEFICIENCY",
+        "WATER_STRESS",
+        "ENVIRONMENTAL_STRESS",
+        "OTHER",
+        "UNKNOWN"
+      ],
+      "DiagnosisMethod": [
+        "IMAGE_AND_FIELD_REVIEW",
+        "FIELD_INSPECTION",
+        "LAB_ANALYSIS",
+        "OTHER",
+        "UNKNOWN"
+      ],
+      "ConfidenceLevel": [
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "UNKNOWN"
+      ],
+      "ReviewRequestStatus": [
+        "OPEN_AWAITING_REP",
+        "RESPONDED_PENDING_SYNC",
+        "SENT_TO_EXPERT",
+        "CLOSED"
+      ],
+      "TreatmentType": [
+        "FUNGICIDE",
+        "BACTERICIDE",
+        "INSECTICIDE",
+        "BIOLOGICAL",
+        "FERTILIZER_OR_NUTRIENT",
+        "IRRIGATION_ADJUSTMENT",
+        "CULTURAL_PRACTICE",
+        "OTHER"
+      ],
+      "TreatmentStatus": [
+        "PLANNED",
+        "APPLIED",
+        "IN_PROGRESS",
+        "COMPLETED",
+        "CANCELLED"
+      ],
+      "TreatmentSource": [
+        "EXPERT_RECOMMENDATION",
+        "LOCAL_EXTENSION",
+        "FARMER_DECISION",
+        "UNKNOWN"
+      ],
+      "FollowUpOutcome": [
+        "APPARENT_IMPROVEMENT",
+        "PARTIAL_RECOVERY",
+        "NO_CHANGE",
+        "WORSENING",
+        "UNKNOWN"
+      ]
+    },
+    "testContractMapping": {
+      "UuidGeneratorTest": "UUID v7/v4 + SD-XXXX-XXXX immutable identifiers used as primary keys & Idempotency-Key.",
+      "FarmValidatorTest": "Farm validation rules (unknown optional fields remain null, no fabricated defaults).",
+      "FarmEntityMapperTest": "Farm Room <-> Domain mapping preserving timestamps, installationId, and syncStatus.",
+      "GeoJsonCodecTest": "RFC 7946 GeoJSON coordinate order [lon, lat] & polygon closure for PostGIS/GIS backend.",
+      "SpatialContractTest": "LocationQuality thresholds (<=12m GOOD_APPROXIMATE, <=35m POOR_APPROXIMATE, >35m APPROXIMATE_ONLY).",
+      "VisitRulesTest": "Visit onset/visit date checks & photo deletion guard before remote upload succeeds.",
+      "ExpertReviewContractTest": "Read-only diagnosis enforcement for Field Rep & expert review request/response workflow.",
+      "TreatmentRulesTest": "Treatment tracking rules; apparent improvement != confirmed pathogen eradication.",
+      "SyncPolicyTest": "HTTP 409 -> CONFLICT isolation, HTTPS enforcement, retry limits & SyncQueue filtering.",
+      "FarmGeoJsonExporterTest": "FeatureCollection export excluding missing coordinates (never 0.0,0.0).",
+      "NumericInputNormalizerTest": "Arabic-Indic numeral normalization for numeric payloads.",
+      "CsvAndFilterTest": "RFC 4180 UTF-8 BOM CSV export, formula-injection safety, photo slot completeness X/6 & farm/visit/treatment filters.",
+      "DueFollowUpPolicyTest": "Latest follow-up round per active treatment (OVERDUE / DUE_SOON <=48h / UPCOMING)."
+    }
+  }
+}
