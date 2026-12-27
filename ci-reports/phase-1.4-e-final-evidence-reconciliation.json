@@ -1,0 +1,87 @@
+{
+  "project": "App-Agri-tech",
+  "phase": "1.4-E",
+  "title": "Final CI Artifact Reconciliation",
+  "repository": "zenithbabiker-creator/App-Agri-tech",
+  "targetCommitSha": "30dac24a19f7a7bcfb3ca2135088b8e5f3792a0f",
+  "targetRunId": "51591189816",
+  "mode": "STRICT_READ_ONLY",
+  "finalVerdict": "BLOCKED",
+  "verdictReason": "No ZIP attachment metadata was included in the turn and zero .zip or run-51591189816 artifact files exist anywhere on the container filesystem.",
+  "attachmentSearch": {
+    "promptMetadataAttachmentPresent": false,
+    "zipFilesFound": [],
+    "targetRunFilesFound": [],
+    "pathsChecked": [
+      "/app/applet",
+      "/app/applet/public/assets/aistudio",
+      "/app/applet/.aistudio/artifacts",
+      "/app",
+      "/tmp",
+      "/home",
+      "/workspace",
+      "/mnt",
+      "/media"
+    ],
+    "oldRunPresentLocally": {
+      "runId": "51552466430",
+      "commitSha": "dbfd875819f7ebf35a5347e2b990b8fccb20b5e4",
+      "files": [
+        "public/assets/aistudio/ci-report_fa5dc93c.json",
+        "public/assets/aistudio/ci-report_001da3e9.md"
+      ],
+      "usedAsTargetEvidence": false
+    }
+  },
+  "targetVerification": {
+    "ciReportJson": "BLOCKED_MISSING",
+    "ciReportMd": "BLOCKED_MISSING",
+    "junitXmlFiles13": "BLOCKED_MISSING",
+    "lintResultsDebugXml": "BLOCKED_MISSING",
+    "roomAppDatabaseV5Json": "BLOCKED_MISSING",
+    "apkAabMetadataFromJson": "BLOCKED_MISSING",
+    "apkAabBinariesInspected": false,
+    "runIdConfirmedInsideJson": false,
+    "fullCommitShaConfirmedInsideJson": false
+  },
+  "reconciliationAgainstPhase14D": {
+    "missingArtifactClaimsResolvedCount": 0,
+    "missingArtifactClaimsResolved": [],
+    "stillUnavailableArtifacts": [
+      "ci-reports/ci-report.json (run 51591189816)",
+      "ci-reports/ci-report.md (run 51591189816)",
+      "13 JUnit TEST-*.xml files (run 51591189816)",
+      "lint-results-debug.xml (run 51591189816)",
+      "android/app/schemas/sd.potato.ews.fieldapp.data.local.AppDatabase/5.json (run 51591189816)",
+      "APK/AAB sizes and SHA-256 metadata (run 51591189816)",
+      "Debug/Release APK & AAB binaries",
+      "Historical Room schemas 1.json-4.json"
+    ],
+    "genuineSourceCodeLimitationsUnchanged": [
+      "No login, token storage, Authorization: Bearer injection, token refresh, or 401/403 recovery",
+      "API_CONTRACT.md drift (operation names, undocumented X-Original-SHA256, no pull pagination)",
+      "Stale POOR_APPROXIMATE comment in .github/workflows/android.yml:507 (canonical code value is WEAK_APPROXIMATE)",
+      "Missing androidTest MigrationTestHelper suite (room-testing scoped to testImplementation only)",
+      "No signingConfigs and isMinifyEnabled=false in android/app/build.gradle.kts",
+      "Missing android/gradlew, android/gradlew.bat, and android/gradle/wrapper/gradle-wrapper.jar"
+    ]
+  },
+  "constraintsHonored": {
+    "sourceCodeModified": false,
+    "testsModified": false,
+    "gradleModified": false,
+    "workflowModified": false,
+    "roomMigrationsModified": false,
+    "backendOrDashboardModified": false,
+    "phase2Started": false,
+    "fabricatedResults": false
+  },
+  "unblockInstructions": [
+    "Unzip the artifact locally and attach extracted ci-report.json, ci-report.md, lint-results-debug.xml, 5.json, and TEST-*.xml files directly (or paste their contents in chat).",
+    "Alternatively place the extracted files under ci-artifacts/51591189816/ in the workspace and re-run Phase 1.4-E."
+  ],
+  "createdReports": [
+    "ci-reports/phase-1.4-e-final-evidence-reconciliation.md",
+    "ci-reports/phase-1.4-e-final-evidence-reconciliation.json"
+  ]
+}

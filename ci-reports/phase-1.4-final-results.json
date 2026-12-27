@@ -1,0 +1,196 @@
+{
+  "project": "App-Agri-tech",
+  "phase": "1.4",
+  "title": "CI Evidence Closure and Integration Readiness",
+  "mode": "AUDIT_AND_DOCUMENTATION_ONLY",
+  "targetSystem": "SYSTEM_A_ANDROID_ONLY",
+  "repository": "https://github.com/zenithbabiker-creator/App-Agri-tech",
+  "branch": "main",
+  "verifiedCommitShaOwnerReported": "30dac24a19f7a7bcfb3ca2135088b8e5f3792a0f",
+  "ciRunIdOwnerReported": "51591189816",
+  "localGitAvailable": false,
+  "localArtifactsForRun51591189816Present": false,
+  "onlyLocalCiArchiveFound": {
+    "files": [
+      "public/assets/aistudio/ci-report_fa5dc93c.json",
+      "public/assets/aistudio/ci-report_001da3e9.md"
+    ],
+    "runId": "51552466430",
+    "commitSha": "dbfd875819f7ebf35a5347e2b990b8fccb20b5e4",
+    "note": "Older failed/skipped run; NOT run 51591189816"
+  },
+  "verdictStates": {
+    "androidCiVerified": {
+      "status": "OWNER_REPORTED_PENDING_LOCAL_ARTIFACTS",
+      "satisfiedIndependentlyInWorkspace": false,
+      "reason": "Run 51591189816 artifacts (ci-report.json, TEST-*.xml, lint-results-debug.xml, 5.json, APK/AAB) and .git are not present in this workspace."
+    },
+    "androidReadyForBackendContractIntegration": {
+      "status": "NOT_YET_READY",
+      "readyForContractDrafting": true,
+      "readyForLiveBackendIntegration": false,
+      "blockers": [
+        "No authentication/login/Bearer/refresh-token implementation",
+        "API_CONTRACT.md drift (operation names, X-Original-SHA256, pull pagination, 401/403 contract)",
+        "Stale POOR_APPROXIMATE comment in .github/workflows/android.yml:507",
+        "Missing historical Room schema JSON files (1.json-4.json) and androidTest migration tests"
+      ]
+    },
+    "androidBlocked": {
+      "status": "ACTIVE_VERDICT",
+      "blocked": true,
+      "reasons": [
+        "Raw CI artifacts from run 51591189816 are missing from workspace, preventing local closure and itemized 69-warning lint classification.",
+        "Live backend integration is blocked on missing authentication/authorization and contract alignment."
+      ]
+    }
+  },
+  "overallVerdict": "ANDROID BLOCKED",
+  "productionReady": false,
+  "phase2Started": false,
+  "sourceCodeModified": false,
+  "testsModified": false,
+  "gradleOrSchemaModified": false,
+  "backendOrDashboardModified": false,
+  "appBaseline": {
+    "applicationId": "sd.potato.ews.fieldapp",
+    "versionName": "0.6.0-phase6",
+    "versionCode": 6,
+    "minSdk": 26,
+    "targetSdk": 35,
+    "compileSdk": 35,
+    "jdkVersion": "17",
+    "gradleVersion": "8.9",
+    "agpVersion": "8.7.3",
+    "kotlinVersion": "2.0.21",
+    "kspVersion": "2.0.21-1.0.28",
+    "roomVersion": "2.6.1",
+    "evidenceSource": "VERIFIED_IN_WORKSPACE"
+  },
+  "ciEvidenceRun51591189816": {
+    "unitTests": {
+      "staticSuitesInWorkspace": 13,
+      "staticTestMethodsInWorkspace": 49,
+      "executed": 49,
+      "passed": 49,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "evidenceSource": "OWNER_REPORTED_RUN_51591189816",
+      "junitXmlPresentLocally": false
+    },
+    "builds": {
+      "debugApk": "OWNER_REPORTED_BUILT_MISSING_LOCALLY",
+      "debugAab": "OWNER_REPORTED_BUILT_MISSING_LOCALLY",
+      "releaseApk": "OWNER_REPORTED_BUILT_UNSIGNED_MISSING_LOCALLY",
+      "releaseAab": "OWNER_REPORTED_BUILT_UNSIGNED_MISSING_LOCALLY",
+      "sha256ChecksumsVerifiedLocally": false
+    },
+    "lintDebug": {
+      "errors": 0,
+      "warnings": 69,
+      "informational": 1,
+      "evidenceSource": "OWNER_REPORTED_RUN_51591189816",
+      "lintXmlPresentLocally": false,
+      "itemizedBreakdownAvailable": false,
+      "classificationStatus": "PENDING_LINT_RESULTS_DEBUG_XML"
+    },
+    "roomSchema": {
+      "databaseVersion": 5,
+      "exportSchema": true,
+      "registeredEntities": 16,
+      "registeredDaos": 16,
+      "walMode": true,
+      "destructiveMigrationFallback": false,
+      "generatedSchemaV5InCi": "OWNER_REPORTED_RUN_51591189816",
+      "schemaFilesPresentLocally": [],
+      "missingHistoricalSchemas": [
+        "1.json",
+        "2.json",
+        "3.json",
+        "4.json"
+      ],
+      "missingLocalV5Schema": true,
+      "migrationsImplemented": [
+        "MIGRATION_1_2",
+        "MIGRATION_2_3",
+        "MIGRATION_3_4",
+        "MIGRATION_4_5"
+      ],
+      "migrationInstrumentationTestsExist": false
+    }
+  },
+  "authenticationAudit": {
+    "loginImplemented": false,
+    "bearerTokenImplemented": false,
+    "accessTokenStorageImplemented": false,
+    "refreshTokenImplemented": false,
+    "oauthOrJwtImplemented": false,
+    "encryptedCredentialStorageImplemented": false,
+    "serverAuthorizationEnforced": false,
+    "localRolePolicyOnly": true,
+    "deviceIdentityHeaderOnly": "X-Installation-Id (UUID v4, unauthenticated)",
+    "httpsEnforcedForRemoteUrls": true,
+    "allowBackup": false,
+    "dataExtractionRulesExcludeAppData": true
+  },
+  "apiContractAudit": {
+    "contractDocPath": "android/docs/API_CONTRACT.md",
+    "endpoints": [
+      "POST /api/v1/field/sync/push",
+      "POST /api/v1/field/media/upload",
+      "GET /api/v1/field/reviews/pull"
+    ],
+    "driftFindings": [
+      "API_CONTRACT.md lists operation=CREATE|UPDATE|RESPOND while repositories emit 14 entity-specific operation names",
+      "X-Original-SHA256 header sent by SyncApiClient is undocumented in API_CONTRACT.md",
+      "Pull endpoint lacks cursor/limit/hasMore pagination contract",
+      "No auth endpoints or 401/403 token-refresh contract"
+    ],
+    "actualOperationsEmitted": [
+      "CREATE_FARM",
+      "UPDATE_FARM",
+      "CREATE_FARM_BOUNDARY",
+      "CREATE_AFFECTED_AREA",
+      "CREATE_VISIT",
+      "UPDATE_VISIT",
+      "CREATE_VISIT_SYMPTOM",
+      "UPLOAD_VISIT_PHOTO",
+      "SUBMIT_REVIEW_REQUEST_RESPONSE",
+      "UPLOAD_REQUEST_ATTACHMENT",
+      "CREATE_TREATMENT",
+      "UPDATE_TREATMENT",
+      "CREATE_TREATMENT_FOLLOWUP",
+      "UPLOAD_FOLLOWUP_PHOTO"
+    ]
+  },
+  "enumConsistency": {
+    "totalEnumClassesInAndroidSrc": 30,
+    "domainEnumsInFieldEnumsKt": 22,
+    "uiFilterPolicyEnums": 8,
+    "allDomainEnumsHaveRoomTypeConverters": true,
+    "locationQualityCanonicalValueForUpTo35m": "WEAK_APPROXIMATE",
+    "poorApproximateOccurrencesInKotlinSource": 0,
+    "stalePoorApproximateReferences": [
+      ".github/workflows/android.yml:507",
+      "public/assets/aistudio/ci-report_fa5dc93c.json:292"
+    ]
+  },
+  "releaseSigning": {
+    "releaseArtifactsSigned": false,
+    "buildGradleHasSigningConfig": false,
+    "isMinifyEnabled": false,
+    "requiredGitHubSecrets": [
+      "KEYSTORE_BASE64",
+      "KEYSTORE_PASSWORD",
+      "KEY_ALIAS",
+      "KEY_PASSWORD"
+    ],
+    "secretsExposedInRepo": false
+  },
+  "createdReports": [
+    "ci-reports/phase-1.4-ci-evidence-closure.md",
+    "ci-reports/phase-1.4-integration-readiness.md",
+    "ci-reports/phase-1.4-final-results.json"
+  ]
+}

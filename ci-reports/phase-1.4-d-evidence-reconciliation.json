@@ -1,0 +1,187 @@
+{
+  "project": "App-Agri-tech",
+  "phase": "1.4-D",
+  "title": "External CI Evidence Reconciliation",
+  "mode": "STRICT_READ_ONLY",
+  "targetSystem": "SYSTEM_A_ANDROID_ONLY",
+  "repository": "zenithbabiker-creator/App-Agri-tech",
+  "branch": "main",
+  "targetCommitShaOwnerReported": "30dac24a19f7a7bcfb3ca2135088b8e5f3792a0f",
+  "targetCiRunIdOwnerReported": "51591189816",
+  "finalVerdict": "BLOCKED",
+  "verdictReason": "Actual CI artifacts from GitHub Actions run 51591189816 are inaccessible in this workspace; artifact inspection was halted without fabricating results.",
+  "verdictCriteria": {
+    "PASS": false,
+    "PASS_WITH_CONDITIONS": false,
+    "BLOCKED": true
+  },
+  "constraintsHonored": {
+    "sourceModified": false,
+    "testsModified": false,
+    "gradleOrWorkflowModified": false,
+    "roomSchemaOrMigrationsModified": false,
+    "backendOrDashboardModified": false,
+    "phase2Started": false,
+    "fabricatedResults": false
+  },
+  "evidenceLayers": {
+    "sourceCodeVerifiedLocally": {
+      "status": "COMPLETE",
+      "gitDirectoryPresent": false,
+      "githubApiAccess": false
+    },
+    "ciResultsReportedByOwner": {
+      "status": "RECORDED_UNVERIFIED_EXTERNALLY",
+      "runId": "51591189816",
+      "commitSha": "30dac24a19f7a7bcfb3ca2135088b8e5f3792a0f",
+      "reportedTests": {
+        "executed": 49,
+        "passed": 49,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "reportedLintDebug": {
+        "errors": 0,
+        "warnings": 69,
+        "informational": 1
+      },
+      "reportedRoomSchemaGenerated": 5,
+      "reportedBuilds": "Debug and Release APK/AAB built (Release unsigned)"
+    },
+    "ciArtifactsIndependentlyInspected": {
+      "status": "BLOCKED_INACCESSIBLE",
+      "artifactInspectionHalted": true,
+      "inspectedArtifactsCount": 0,
+      "onlyLocalArchiveFound": {
+        "runId": "51552466430",
+        "commitSha": "dbfd875819f7ebf35a5347e2b990b8fccb20b5e4",
+        "files": [
+          "public/assets/aistudio/ci-report_fa5dc93c.json",
+          "public/assets/aistudio/ci-report_001da3e9.md"
+        ],
+        "note": "Older skipped run; does NOT satisfy run 51591189816 verification."
+      }
+    }
+  },
+  "requiredArtifactsRun51591189816": {
+    "ciReportJson": {
+      "availableLocally": false,
+      "status": "BLOCKED_MISSING"
+    },
+    "ciReportMd": {
+      "availableLocally": false,
+      "status": "BLOCKED_MISSING"
+    },
+    "junitTestXmlFiles": {
+      "availableLocally": false,
+      "status": "BLOCKED_MISSING"
+    },
+    "lintResultsDebugXml": {
+      "availableLocally": false,
+      "status": "BLOCKED_MISSING"
+    },
+    "roomSchemaV5Json": {
+      "availableLocally": false,
+      "status": "BLOCKED_MISSING"
+    },
+    "apkAabChecksumsAndSizes": {
+      "availableLocally": false,
+      "status": "BLOCKED_MISSING"
+    }
+  },
+  "authenticationReadiness": {
+    "evidenceSource": "VERIFIED_LOCALLY",
+    "loginImplementation": "NOT_IMPLEMENTED",
+    "tokenStorage": "NOT_IMPLEMENTED",
+    "bearerTokenInjection": "NOT_IMPLEMENTED",
+    "tokenRefresh": "NOT_IMPLEMENTED",
+    "unauthorizedResponseHandling": {
+      "pushAndMediaUpload": "SyncPolicy.classifyHttpStatus maps HTTP 401 and 403 to PermanentError (SyncModels.kt:77-80, tested in SyncPolicyTest.kt:58-59); OfflineFirstSyncRepository.kt:261-279 sets FAILED with retryCount=MAX_AUTO_RETRIES (5) and stops auto-retry with no refresh or re-login.",
+      "pullExpertReviews": "SyncApiClient.kt:279-281 throws via check(code in 200..299) inside runCatching; OfflineFirstSyncRepository.kt:338-340 appends a generic failure message without distinguishing 401/403."
+    },
+    "deviceIdentityHeaderOnly": "X-Installation-Id (UUID v4, unauthenticated)"
+  },
+  "enumContract": {
+    "evidenceSource": "VERIFIED_LOCALLY",
+    "canonicalValueForUpTo35m": "WEAK_APPROXIMATE",
+    "poorApproximateInKotlinSource": 0,
+    "occurrences": [
+      {
+        "file": "android/app/src/main/java/sd/potato/ews/fieldapp/domain/model/FieldEnums.kt",
+        "line": 6,
+        "token": "WEAK_APPROXIMATE",
+        "kind": "DECLARATION"
+      },
+      {
+        "file": "android/app/src/main/java/sd/potato/ews/fieldapp/domain/model/SpatialModels.kt",
+        "line": 142,
+        "token": "WEAK_APPROXIMATE",
+        "kind": "REFERENCE"
+      },
+      {
+        "file": "android/app/src/test/java/sd/potato/ews/fieldapp/SpatialContractTest.kt",
+        "line": 22,
+        "token": "WEAK_APPROXIMATE",
+        "kind": "TEST_ASSERTION"
+      },
+      {
+        "file": ".github/workflows/android.yml",
+        "line": 507,
+        "token": "POOR_APPROXIMATE",
+        "kind": "STALE_WORKFLOW_COMMENT"
+      },
+      {
+        "file": "public/assets/aistudio/ci-report_fa5dc93c.json",
+        "line": 128,
+        "token": "WEAK_APPROXIMATE",
+        "kind": "ARCHIVED_CI_ENUM_EXTRACTION_RUN_51552466430"
+      },
+      {
+        "file": "public/assets/aistudio/ci-report_fa5dc93c.json",
+        "line": 292,
+        "token": "POOR_APPROXIMATE",
+        "kind": "ARCHIVED_STALE_WORKFLOW_COMMENT_RUN_51552466430"
+      },
+      {
+        "file": "public/assets/aistudio/ci-report_001da3e9.md",
+        "line": 70,
+        "token": "WEAK_APPROXIMATE",
+        "kind": "ARCHIVED_CI_ENUM_EXTRACTION_RUN_51552466430"
+      }
+    ]
+  },
+  "roomMigrationTesting": {
+    "evidenceSource": "VERIFIED_LOCALLY",
+    "databaseVersion": 5,
+    "exportSchema": true,
+    "destructiveMigrationFallback": false,
+    "migrationsRegistered": [
+      "MIGRATION_1_2",
+      "MIGRATION_2_3",
+      "MIGRATION_3_4",
+      "MIGRATION_4_5"
+    ],
+    "androidTestDirExists": false,
+    "migrationTestHelperCoverageExists": false,
+    "roomTestingDependencyScope": "testImplementation (android/app/build.gradle.kts:91) — NOT androidTestImplementation",
+    "schemaJsonFilesPresentLocally": [],
+    "historicalSchemasMissing": [
+      "1.json",
+      "2.json",
+      "3.json",
+      "4.json"
+    ],
+    "v5SchemaPresentLocally": false,
+    "recommendedStrategy": [
+      "Commit genuine CI-generated 5.json after review; never fabricate 1.json-4.json.",
+      "Recover authentic v1-v4 schemas from Git history if available; otherwise test MIGRATION_1_2..4_5 from documented v1 DDL against fresh v5 schema.",
+      "Add androidTestImplementation(libs.androidx.room.testing) and MigrationTestHelper suite verifying sequential upgrades, data retention, and ON DELETE RESTRICT foreign keys.",
+      "Require schema JSON + migration test for every future Room version bump."
+    ]
+  },
+  "createdReports": [
+    "ci-reports/phase-1.4-d-evidence-reconciliation.md",
+    "ci-reports/phase-1.4-d-evidence-reconciliation.json"
+  ]
+}
