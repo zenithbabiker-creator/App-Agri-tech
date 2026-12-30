@@ -62,6 +62,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import sd.potato.ews.fieldapp.core.util.DateFormatters
+import sd.potato.ews.fieldapp.domain.model.SyncPolicy
 import sd.potato.ews.fieldapp.domain.model.SyncQueueFilterMode
 import sd.potato.ews.fieldapp.domain.model.SyncQueueFilters
 import sd.potato.ews.fieldapp.domain.model.SyncQueueItem
@@ -86,7 +87,7 @@ fun SyncCenterScreen(
     onSaveSyncSettings: (String, Boolean) -> Unit,
     onRunSyncNow: () -> Unit,
     onScheduleBackgroundSync: () -> Unit,
-    onRetryItem: (String) -> Unit,
+    onRetryItem: (String, Boolean) -> Unit,
     onRetryAllFailed: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -96,6 +97,7 @@ fun SyncCenterScreen(
     var selectedFilterName by rememberSaveable { mutableStateOf(SyncQueueFilterMode.ALL.name) }
     var inspectingItem by remember { mutableStateOf<SyncQueueItem?>(null) }
     var confirmingConflictRetryItem by remember { mutableStateOf<SyncQueueItem?>(null) }
+    var confirmingPermanentFailureItem by remember { mutableStateOf<SyncQueueItem?>(null) }
     var copiedFeedback by remember { mutableStateOf(false) }
 
     val clipboardManager = LocalClipboardManager.current
@@ -284,7 +286,11 @@ fun SyncCenterScreen(
                             modifier = Modifier.weight(1f)
                         )
                         SyncStatTile(
-                            label = "فشلت",
+                            label = if (uiState.summary.permanentlyFailedCount > 0) {
+                                "فشلت (${uiState.summary.permanentlyFailedCount} نهائياً)"
+                            } else {
+                                "فشلت"
+                            },
                             count = uiState.summary.failedCount,
                             bg = AlertRedContainer,
                             fg = AlertRed,
@@ -360,7 +366,7 @@ fun SyncCenterScreen(
                         Text("جدولة مزامنة عند توفر الشبكة", style = MaterialTheme.typography.labelLarge)
                     }
 
-                    if (uiState.summary.failedCount > 0) {
+                    if (uiState.summary.retryableFailedCount > 0) {
                         OutlinedButton(
                             onClick = onRetryAllFailed,
                             shape = RoundedCornerShape(14.dp),
@@ -375,10 +381,18 @@ fun SyncCenterScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "إعادة محاولة الفاشلة (${uiState.summary.failedCount})",
+                                text = "إعادة محاولة الفاشلة القابلة للإعادة (${uiState.summary.retryableFailedCount})",
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
+                    }
+
+                    if (uiState.summary.permanentlyFailedCount > 0) {
+                        Text(
+                            text = "تنبيه: يوجد ${uiState.summary.permanentlyFailedCount} عنصر متوقف نهائياً (استُنفدت المحاولات أو رفضه الخادم) — لا يُعاد جماعياً أو تلقائياً ويتطلب مراجعة يدوية لكل عنصر.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AlertRed
+                        )
                     }
 
                     Text(
@@ -453,10 +467,16 @@ fun SyncCenterScreen(
                             inspectingItem = item
                         },
                         onRetry = {
-                            if (item.syncStatus == SyncStatus.CONFLICT) {
-                                confirmingConflictRetryItem = item
-                            } else {
-                                onRetryItem(item.queueId)
+                            when {
+                                item.syncStatus == SyncStatus.CONFLICT -> {
+                                    confirmingConflictRetryItem = item
+                                }
+                                SyncPolicy.isPermanentlyFailed(item.syncStatus, item.retryCount) -> {
+                                    confirmingPermanentFailureItem = item
+                                }
+                                else -> {
+                                    onRetryItem(item.queueId, false)
+                                }
                             }
                         }
                     )
@@ -558,7 +578,7 @@ fun SyncCenterScreen(
                 Button(
                     onClick = {
                         confirmingConflictRetryItem = null
-                        onRetryItem(conflictItem.queueId)
+                        onRetryItem(conflictItem.queueId, true)
                     }
                 ) {
                     Text("تمت المراجعة — أعد الإرسال")
@@ -566,6 +586,41 @@ fun SyncCenterScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmingConflictRetryItem = null }) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+
+    confirmingPermanentFailureItem?.let { failedItem ->
+        AlertDialog(
+            onDismissRequest = { confirmingPermanentFailureItem = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = AlertRed
+                )
+            },
+            title = { Text("تأكيد إعادة محاولة عنصر متوقف نهائياً") },
+            text = {
+                Text(
+                    text = "هذا السجل (${arabicEntityTypeLabel(failedItem.entityType)}) استنفد الحد الأقصى للمحاولات التلقائية (${failedItem.retryCount}/${SyncPolicy.MAX_AUTO_RETRIES}) أو واجه رفضاً دائماً. إعادة المحاولة اليدوية ستصفّر عداد المحاولات وتمسح آخر رسالة خطأ. راجع الخطأ قبل التأكيد.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmingPermanentFailureItem = null
+                        onRetryItem(failedItem.queueId, true)
+                    }
+                ) {
+                    Text("تأكيد إعادة المحاولة")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingPermanentFailureItem = null }) {
                     Text("إلغاء")
                 }
             }
@@ -642,10 +697,15 @@ private fun SyncQueueItemCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            val isPermanentlyFailed = SyncPolicy.isPermanentlyFailed(item.syncStatus, item.retryCount)
             Text(
-                text = "المحاولات: ${item.retryCount} • آخر تحديث: ${DateFormatters.formatDateTime(item.updatedAtEpochMs)}",
+                text = if (isPermanentlyFailed) {
+                    "المحاولات: ${item.retryCount}/${SyncPolicy.MAX_AUTO_RETRIES} • متوقف نهائياً"
+                } else {
+                    "المحاولات: ${item.retryCount} • آخر تحديث: ${DateFormatters.formatDateTime(item.updatedAtEpochMs)}"
+                },
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (isPermanentlyFailed) AlertRed else MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             if (!item.lastError.isNullOrBlank()) {
@@ -675,7 +735,7 @@ private fun SyncQueueItemCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("إعادة المحاولة")
+                    Text(if (isPermanentlyFailed) "مراجعة وإعادة المحاولة" else "إعادة المحاولة")
                 }
             }
         }

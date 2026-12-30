@@ -14,9 +14,12 @@ import kotlinx.coroutines.withContext
 import sd.potato.ews.fieldapp.core.datastore.AppPreferencesDataStore
 import sd.potato.ews.fieldapp.core.datastore.OperatorPreferences
 import sd.potato.ews.fieldapp.data.sync.SyncScheduler
+import sd.potato.ews.fieldapp.domain.model.LinkedEntityUpdateOutcome
+import sd.potato.ews.fieldapp.domain.model.RetryQueueItemResult
 import sd.potato.ews.fieldapp.domain.model.SyncPolicy
 import sd.potato.ews.fieldapp.domain.model.SyncQueueItem
 import sd.potato.ews.fieldapp.domain.model.SyncQueueSummary
+import sd.potato.ews.fieldapp.domain.model.runCatchingPreservingCancellation
 import sd.potato.ews.fieldapp.domain.repository.SyncRepository
 
 data class SyncCenterUiState(
@@ -102,12 +105,15 @@ class SyncCenterViewModel(
                     statusMessage = null
                 )
             }
-            runCatching {
+            runCatchingPreservingCancellation {
                 withContext(Dispatchers.IO) {
                     syncRepository.runSyncOnce()
                 }
             }.onSuccess { report ->
-                if (report.wasConfigured && report.failedCount > 0) {
+                if (
+                    report.wasConfigured &&
+                    SyncPolicy.shouldScheduleAutoRetry(report.failedCount, report.permanentFailedCount)
+                ) {
                     SyncScheduler.enqueueImmediateSync(context.applicationContext)
                 }
                 _uiState.update {
@@ -145,26 +151,95 @@ class SyncCenterViewModel(
         }
     }
 
-    fun retryItem(queueId: String) {
+    fun retryItem(queueId: String, confirmPermanentOrConflict: Boolean = false) {
         viewModelScope.launch {
-            syncRepository.retryQueueItem(queueId)
-            _uiState.update {
-                it.copy(
-                    errorMessage = null,
-                    statusMessage = "أُعيد العنصر إلى قائمة انتظار الرفع."
+            runCatchingPreservingCancellation {
+                syncRepository.retryQueueItem(
+                    queueId = queueId,
+                    confirmPermanentOrConflict = confirmPermanentOrConflict
                 )
+            }.onSuccess { result ->
+                when (result) {
+                    is RetryQueueItemResult.Requeued -> {
+                        val message = when (result.linkedEntityUpdate) {
+                            LinkedEntityUpdateOutcome.UPDATED ->
+                                "أُعيد العنصر إلى قائمة انتظار الرفع."
+                            LinkedEntityUpdateOutcome.GUARDED_PROTECTED ->
+                                "أُعيد العنصر إلى قائمة انتظار الرفع مع حماية سجل الوسائط المرفوع دون تغيير حالته."
+                            LinkedEntityUpdateOutcome.MISSING ->
+                                "أُعيد العنصر إلى قائمة انتظار الرفع، لكن لم يُعثر على السجل المرتبط محلياً."
+                            LinkedEntityUpdateOutcome.UNVERIFIED_NON_MEDIA ->
+                                "أُعيد العنصر إلى قائمة انتظار الرفع (دون تأكيد عدد صفوف السجل المرتبط)."
+                        }
+                        _uiState.update {
+                            it.copy(
+                                errorMessage = null,
+                                statusMessage = message
+                            )
+                        }
+                    }
+                    RetryQueueItemResult.NotFound -> {
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = null,
+                                errorMessage = "تعذرت إعادة المحاولة: لم يُعثر على العنصر في قائمة انتظار المزامنة."
+                            )
+                        }
+                    }
+                    RetryQueueItemResult.NotEligible -> {
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = null,
+                                errorMessage = "لم يُعد العنصر: حالته الحالية لم تعد قابلة لإعادة المحاولة."
+                            )
+                        }
+                    }
+                    RetryQueueItemResult.ConfirmationRequired -> {
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = null,
+                                errorMessage = "يتطلب هذا العنصر تأكيداً يدوياً صريحاً قبل إعادة المحاولة."
+                            )
+                        }
+                    }
+                    RetryQueueItemResult.ConcurrentModification -> {
+                        _uiState.update {
+                            it.copy(
+                                statusMessage = null,
+                                errorMessage = "لم يُعد العنصر لأن حالته تغيرت أثناء تنفيذ الطلب — حدّث القائمة وحاول مجدداً."
+                            )
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        statusMessage = null,
+                        errorMessage = "تعذرت إعادة محاولة العنصر: ${err.message ?: "خطأ غير متوقع"}"
+                    )
+                }
             }
         }
     }
 
     fun retryAllFailed() {
         viewModelScope.launch {
-            syncRepository.retryAllFailedItems()
-            _uiState.update {
-                it.copy(
-                    errorMessage = null,
-                    statusMessage = "أُعيدت جميع العناصر الفاشلة إلى قائمة انتظار المزامنة."
-                )
+            runCatchingPreservingCancellation {
+                syncRepository.retryAllFailedItemsDetailed()
+            }.onSuccess { result ->
+                _uiState.update {
+                    it.copy(
+                        errorMessage = null,
+                        statusMessage = SyncPolicy.formatBulkRetryMessage(result)
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        statusMessage = null,
+                        errorMessage = "تعذرت إعادة محاولة العناصر الفاشلة: ${err.message ?: "خطأ غير متوقع"}"
+                    )
+                }
             }
         }
     }

@@ -485,7 +485,9 @@ fun FieldAppNavHost(container: AppContainer) {
                 },
                 onRunSyncNow = { viewModel.runSyncNow(context) },
                 onScheduleBackgroundSync = { viewModel.scheduleBackgroundSync(context) },
-                onRetryItem = viewModel::retryItem,
+                onRetryItem = { queueId, confirmPermanentOrConflict ->
+                    viewModel.retryItem(queueId, confirmPermanentOrConflict)
+                },
                 onRetryAllFailed = viewModel::retryAllFailed,
                 onNavigateBack = { navController.popBackStack() }
             )

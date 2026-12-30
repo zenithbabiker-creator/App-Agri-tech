@@ -167,7 +167,9 @@ class HttpSyncApiClient(
                 }.getOrNull()
 
                 when (val outcome = SyncPolicy.classifyHttpStatus(code, parsed?.message)) {
-                    is SyncHttpOutcome.Success -> SyncHttpOutcome.Success(remoteRef = parsed?.remoteRef)
+                    is SyncHttpOutcome.Success -> SyncHttpOutcome.Success(
+                        remoteRef = SyncPolicy.normalizeRemoteRef(parsed?.remoteRef)
+                    )
                     else -> outcome
                 }
             } finally {
@@ -236,7 +238,9 @@ class HttpSyncApiClient(
                 }.getOrNull()
 
                 when (val outcome = SyncPolicy.classifyHttpStatus(code, parsed?.message)) {
-                    is SyncHttpOutcome.Success -> SyncHttpOutcome.Success(remoteRef = parsed?.remoteRef)
+                    is SyncHttpOutcome.Success -> SyncHttpOutcome.Success(
+                        remoteRef = SyncPolicy.normalizeRemoteRef(parsed?.remoteRef)
+                    )
                     else -> outcome
                 }
             } finally {

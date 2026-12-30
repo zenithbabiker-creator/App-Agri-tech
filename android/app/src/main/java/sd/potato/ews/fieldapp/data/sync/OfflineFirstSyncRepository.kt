@@ -20,12 +20,16 @@ import sd.potato.ews.fieldapp.data.remote.ServerExpertReviewDto
 import sd.potato.ews.fieldapp.data.remote.ServerReviewRequestDto
 import sd.potato.ews.fieldapp.data.remote.SyncApiClient
 import sd.potato.ews.fieldapp.data.remote.SyncPushEnvelope
+import sd.potato.ews.fieldapp.domain.model.BulkRetryResult
 import sd.potato.ews.fieldapp.domain.model.ConditionCategory
 import sd.potato.ews.fieldapp.domain.model.ConfidenceLevel
 import sd.potato.ews.fieldapp.domain.model.DiagnosisMethod
 import sd.potato.ews.fieldapp.domain.model.DiagnosisStatus
 import sd.potato.ews.fieldapp.domain.model.ExpertReviewWorkflowStatus
+import sd.potato.ews.fieldapp.domain.model.LinkedEntityUpdateCounts
+import sd.potato.ews.fieldapp.domain.model.LinkedEntityUpdateOutcome
 import sd.potato.ews.fieldapp.domain.model.ReviewRequestStatus
+import sd.potato.ews.fieldapp.domain.model.RetryQueueItemResult
 import sd.potato.ews.fieldapp.domain.model.SyncHttpOutcome
 import sd.potato.ews.fieldapp.domain.model.SyncPolicy
 import sd.potato.ews.fieldapp.domain.model.SyncQueueItem
@@ -105,38 +109,86 @@ class OfflineFirstSyncRepository(
                 conflictCount = conflict,
                 uploadedCount = uploaded
             )
+        }.combine(
+            syncQueueDao.observePermanentlyFailedCount(SyncPolicy.MAX_AUTO_RETRIES)
+        ) { summary, permanentlyFailed ->
+            summary.copy(permanentlyFailedCount = permanentlyFailed)
         }
     }
 
-    override suspend fun retryQueueItem(queueId: String) {
+    override suspend fun retryQueueItem(
+        queueId: String,
+        confirmPermanentOrConflict: Boolean
+    ): RetryQueueItemResult {
         val now = System.currentTimeMillis()
-        database.withTransaction {
-            val item = syncQueueDao.getQueueItemByIdOnce(queueId) ?: return@withTransaction
-            syncQueueDao.resetItemForManualRetry(queueId = queueId, updatedAt = now)
-            updateLinkedEntitySyncStatus(
+        return database.withTransaction {
+            val item = syncQueueDao.getQueueItemByIdOnce(queueId)
+                ?: return@withTransaction RetryQueueItemResult.NotFound
+            if (item.syncStatus != SyncStatus.FAILED && item.syncStatus != SyncStatus.CONFLICT) {
+                return@withTransaction RetryQueueItemResult.NotEligible
+            }
+            val requiresConfirmation = SyncPolicy.requiresManualConfirmationBeforeRetry(
+                itemStatus = item.syncStatus,
+                retryCount = item.retryCount
+            )
+            if (requiresConfirmation && !confirmPermanentOrConflict) {
+                return@withTransaction RetryQueueItemResult.ConfirmationRequired
+            }
+            val updatedRows = if (requiresConfirmation) {
+                syncQueueDao.resetConfirmedItemForManualRetry(queueId = queueId, updatedAt = now)
+            } else {
+                syncQueueDao.resetRetryableItemForManualRetry(
+                    queueId = queueId,
+                    maxRetries = SyncPolicy.MAX_AUTO_RETRIES,
+                    updatedAt = now
+                )
+            }
+            if (updatedRows != 1) {
+                return@withTransaction RetryQueueItemResult.ConcurrentModification
+            }
+            val linkedOutcome = updateLinkedEntitySyncStatus(
                 entityType = item.entityType,
                 entityId = item.entityId,
                 newStatus = SyncStatus.PENDING_UPLOAD,
                 remoteRef = null,
                 now = now
             )
+            RetryQueueItemResult.Requeued(linkedEntityUpdate = linkedOutcome)
         }
     }
 
-    override suspend fun retryAllFailedItems() {
+    override suspend fun retryAllFailedItems(): Int {
+        return retryAllFailedItemsDetailed().requeuedCount
+    }
+
+    override suspend fun retryAllFailedItemsDetailed(): BulkRetryResult {
         val now = System.currentTimeMillis()
-        database.withTransaction {
-            val failedItems = syncQueueDao.getFailedItemsOnce()
-            syncQueueDao.resetAllFailedForRetry(updatedAt = now)
-            failedItems.forEach { item ->
-                updateLinkedEntitySyncStatus(
-                    entityType = item.entityType,
-                    entityId = item.entityId,
-                    newStatus = SyncStatus.PENDING_UPLOAD,
-                    remoteRef = null,
-                    now = now
-                )
+        return database.withTransaction {
+            val retryableItems = syncQueueDao.getRetryableFailedItemsOnce(SyncPolicy.MAX_AUTO_RETRIES)
+            if (retryableItems.isEmpty()) return@withTransaction BulkRetryResult(requeuedCount = 0)
+            val updatedCount = syncQueueDao.resetRetryableFailedForRetry(
+                maxRetries = SyncPolicy.MAX_AUTO_RETRIES,
+                updatedAt = now
+            )
+            var linkedCounts = LinkedEntityUpdateCounts()
+            if (updatedCount > 0) {
+                retryableItems.forEach { item ->
+                    val outcome = updateLinkedEntitySyncStatus(
+                        entityType = item.entityType,
+                        entityId = item.entityId,
+                        newStatus = SyncStatus.PENDING_UPLOAD,
+                        remoteRef = null,
+                        now = now
+                    )
+                    linkedCounts = linkedCounts.record(outcome)
+                }
             }
+            BulkRetryResult(
+                requeuedCount = updatedCount,
+                guardedMediaCount = linkedCounts.guardedProtectedCount,
+                missingLinkedCount = linkedCounts.missingCount,
+                unverifiedLinkedCount = linkedCounts.unverifiedNonMediaCount
+            )
         }
     }
 
@@ -162,10 +214,15 @@ class OfflineFirstSyncRepository(
 
         var succeeded = 0
         var failed = 0
+        var permanentFailed = 0
         var conflicts = 0
         var skipped = 0
+        var linkedCounts = LinkedEntityUpdateCounts()
 
-        val actionable = syncQueueDao.getActionableItemsOnce(limit = 50)
+        val actionable = syncQueueDao.getActionableItemsOnce(
+            limit = 50,
+            maxRetries = SyncPolicy.MAX_AUTO_RETRIES
+        )
         for (item in actionable) {
             if (!SyncPolicy.shouldAutoRetry(item.syncStatus, item.retryCount)) {
                 skipped++
@@ -194,13 +251,14 @@ class OfflineFirstSyncRepository(
                             lastError = null,
                             updatedAt = finished
                         )
-                        updateLinkedEntitySyncStatus(
+                        val linkedOutcome = updateLinkedEntitySyncStatus(
                             entityType = item.entityType,
                             entityId = item.entityId,
                             newStatus = SyncStatus.UPLOADED,
                             remoteRef = outcome.remoteRef,
                             now = finished
                         )
+                        linkedCounts = linkedCounts.record(linkedOutcome)
                     }
                 }
                 is SyncHttpOutcome.Conflict -> {
@@ -214,13 +272,14 @@ class OfflineFirstSyncRepository(
                             lastError = outcome.arabicMessage,
                             updatedAt = finished
                         )
-                        updateLinkedEntitySyncStatus(
+                        val linkedOutcome = updateLinkedEntitySyncStatus(
                             entityType = item.entityType,
                             entityId = item.entityId,
                             newStatus = SyncStatus.CONFLICT,
                             remoteRef = null,
                             now = finished
                         )
+                        linkedCounts = linkedCounts.record(linkedOutcome)
                         auditLogDao.insertAuditLog(
                             AuditLogEntity(
                                 auditId = UuidGenerator.generateUuidV7(),
@@ -249,17 +308,19 @@ class OfflineFirstSyncRepository(
                             lastError = outcome.arabicMessage,
                             updatedAt = finished
                         )
-                        updateLinkedEntitySyncStatus(
+                        val linkedOutcome = updateLinkedEntitySyncStatus(
                             entityType = item.entityType,
                             entityId = item.entityId,
                             newStatus = SyncStatus.FAILED,
                             remoteRef = null,
                             now = finished
                         )
+                        linkedCounts = linkedCounts.record(linkedOutcome)
                     }
                 }
                 is SyncHttpOutcome.PermanentError -> {
                     failed++
+                    permanentFailed++
                     val finished = System.currentTimeMillis()
                     database.withTransaction {
                         syncQueueDao.updateQueueItemStatus(
@@ -269,13 +330,14 @@ class OfflineFirstSyncRepository(
                             lastError = outcome.arabicMessage,
                             updatedAt = finished
                         )
-                        updateLinkedEntitySyncStatus(
+                        val linkedOutcome = updateLinkedEntitySyncStatus(
                             entityType = item.entityType,
                             entityId = item.entityId,
                             newStatus = SyncStatus.FAILED,
                             remoteRef = null,
                             now = finished
                         )
+                        linkedCounts = linkedCounts.record(linkedOutcome)
                     }
                 }
             }
@@ -331,9 +393,16 @@ class OfflineFirstSyncRepository(
         val summaryMessage = buildString {
             append("تمت المزامنة: رُفع $succeeded عنصر")
             if (failed > 0) append("، فشل $failed")
+            if (permanentFailed > 0) append(" ($permanentFailed متوقف نهائياً)")
             if (conflicts > 0) append("، تعارض $conflicts")
             if (pulledDx > 0 || pulledRequests > 0 || pulledReviews > 0) {
                 append("، ووصل من الخبير ($pulledDx تشخيص، $pulledReviews مراجعة، $pulledRequests طلب)")
+            }
+            if (linkedCounts.guardedProtectedCount > 0) {
+                append("، حُمي ${linkedCounts.guardedProtectedCount} سجل وسائط مرفوع من تغيير الحالة")
+            }
+            if (linkedCounts.missingCount > 0) {
+                append("، لم يُعثر على ${linkedCounts.missingCount} سجل مرتبط محلياً")
             }
             if (pullResult.isFailure) {
                 append(" — تعذر جلب تحديثات الخبير حالياً")
@@ -343,6 +412,7 @@ class OfflineFirstSyncRepository(
         return SyncRunReport(
             succeededCount = succeeded,
             failedCount = failed,
+            permanentFailedCount = permanentFailed,
             conflictCount = conflicts,
             skippedCount = skipped,
             pulledDiagnosesCount = pulledDx,
@@ -466,76 +536,149 @@ class OfflineFirstSyncRepository(
         newStatus: SyncStatus,
         remoteRef: String?,
         now: Long
-    ) {
-        when (entityType) {
-            "FARM" -> farmDao.updateSyncStatus(entityId, newStatus, now)
-            "FARM_BOUNDARY" -> farmBoundaryDao.updateSyncStatus(entityId, newStatus, now)
-            "AFFECTED_AREA" -> affectedAreaDao.updateSyncStatus(entityId, newStatus, now)
-            "VISIT" -> visitDao.updateSyncStatus(entityId, newStatus, now)
-            "VISIT_SYMPTOM" -> visitSymptomDao.updateSyncStatus(entityId, newStatus, now)
-            "TREATMENT" -> treatmentDao.updateSyncStatus(entityId, newStatus, now)
-            "TREATMENT_FOLLOWUP" -> treatmentFollowUpDao.updateSyncStatus(entityId, newStatus, now)
+    ): LinkedEntityUpdateOutcome {
+        return when (entityType) {
+            "FARM" -> {
+                if (farmDao.getFarmByIdOnce(entityId) == null) {
+                    LinkedEntityUpdateOutcome.MISSING
+                } else {
+                    farmDao.updateSyncStatus(entityId, newStatus, now)
+                    LinkedEntityUpdateOutcome.UPDATED
+                }
+            }
+            "FARM_BOUNDARY" -> {
+                farmBoundaryDao.updateSyncStatus(entityId, newStatus, now)
+                LinkedEntityUpdateOutcome.UNVERIFIED_NON_MEDIA
+            }
+            "AFFECTED_AREA" -> {
+                affectedAreaDao.updateSyncStatus(entityId, newStatus, now)
+                LinkedEntityUpdateOutcome.UNVERIFIED_NON_MEDIA
+            }
+            "VISIT" -> {
+                if (visitDao.getVisitByIdOnce(entityId) == null) {
+                    LinkedEntityUpdateOutcome.MISSING
+                } else {
+                    visitDao.updateSyncStatus(entityId, newStatus, now)
+                    LinkedEntityUpdateOutcome.UPDATED
+                }
+            }
+            "VISIT_SYMPTOM" -> {
+                visitSymptomDao.updateSyncStatus(entityId, newStatus, now)
+                LinkedEntityUpdateOutcome.UNVERIFIED_NON_MEDIA
+            }
+            "TREATMENT" -> {
+                if (treatmentDao.getTreatmentByIdOnce(entityId) == null) {
+                    LinkedEntityUpdateOutcome.MISSING
+                } else {
+                    treatmentDao.updateSyncStatus(entityId, newStatus, now)
+                    LinkedEntityUpdateOutcome.UPDATED
+                }
+            }
+            "TREATMENT_FOLLOWUP" -> {
+                if (treatmentFollowUpDao.getFollowUpByIdOnce(entityId) == null) {
+                    LinkedEntityUpdateOutcome.MISSING
+                } else {
+                    treatmentFollowUpDao.updateSyncStatus(entityId, newStatus, now)
+                    LinkedEntityUpdateOutcome.UPDATED
+                }
+            }
             "VISIT_PHOTO" -> {
                 if (newStatus == SyncStatus.UPLOADED) {
-                    visitPhotoDao.getPhotoByIdOnce(entityId)?.let { photo ->
-                        visitPhotoDao.updatePhoto(
-                            photo.copy(
-                                uploadStatus = SyncStatus.UPLOADED,
-                                remoteFileRef = remoteRef ?: photo.remoteFileRef,
-                                updatedAt = now
-                            )
+                    val photo = visitPhotoDao.getPhotoByIdOnce(entityId)
+                        ?: return LinkedEntityUpdateOutcome.MISSING
+                    visitPhotoDao.updatePhoto(
+                        photo.copy(
+                            uploadStatus = SyncStatus.UPLOADED,
+                            remoteFileRef = SyncPolicy.resolveRemoteFileRef(
+                                existingRef = photo.remoteFileRef,
+                                incomingRef = remoteRef
+                            ),
+                            updatedAt = now
                         )
-                    }
+                    )
+                    LinkedEntityUpdateOutcome.UPDATED
                 } else {
-                    visitPhotoDao.updateUploadStatus(entityId, newStatus, now)
+                    val rows = visitPhotoDao.updateUploadStatus(entityId, newStatus, now)
+                    val exists = if (rows == 0) visitPhotoDao.getPhotoByIdOnce(entityId) != null else true
+                    SyncPolicy.classifyMediaStatusUpdateResult(
+                        affectedRows = rows,
+                        recordExistsAfterAttempt = exists
+                    )
                 }
             }
             "ATTACHMENT" -> {
                 if (newStatus == SyncStatus.UPLOADED) {
-                    attachmentDao.getAttachmentByIdOnce(entityId)?.let { attachment ->
-                        attachmentDao.updateAttachment(
-                            attachment.copy(
-                                uploadStatus = SyncStatus.UPLOADED,
-                                remoteFileRef = remoteRef ?: attachment.remoteFileRef,
-                                updatedAt = now
-                            )
+                    val attachment = attachmentDao.getAttachmentByIdOnce(entityId)
+                        ?: return LinkedEntityUpdateOutcome.MISSING
+                    attachmentDao.updateAttachment(
+                        attachment.copy(
+                            uploadStatus = SyncStatus.UPLOADED,
+                            remoteFileRef = SyncPolicy.resolveRemoteFileRef(
+                                existingRef = attachment.remoteFileRef,
+                                incomingRef = remoteRef
+                            ),
+                            updatedAt = now
                         )
-                    }
+                    )
+                    LinkedEntityUpdateOutcome.UPDATED
                 } else {
-                    attachmentDao.updateUploadStatus(entityId, newStatus, now)
+                    val rows = attachmentDao.updateUploadStatus(entityId, newStatus, now)
+                    val exists = if (rows == 0) attachmentDao.getAttachmentByIdOnce(entityId) != null else true
+                    SyncPolicy.classifyMediaStatusUpdateResult(
+                        affectedRows = rows,
+                        recordExistsAfterAttempt = exists
+                    )
                 }
             }
             "FOLLOWUP_PHOTO" -> {
                 if (newStatus == SyncStatus.UPLOADED) {
-                    followUpPhotoDao.getPhotoByIdOnce(entityId)?.let { photo ->
-                        followUpPhotoDao.updatePhoto(
-                            photo.copy(
-                                uploadStatus = SyncStatus.UPLOADED,
-                                remoteFileRef = remoteRef ?: photo.remoteFileRef,
-                                updatedAt = now
-                            )
+                    val photo = followUpPhotoDao.getPhotoByIdOnce(entityId)
+                        ?: return LinkedEntityUpdateOutcome.MISSING
+                    followUpPhotoDao.updatePhoto(
+                        photo.copy(
+                            uploadStatus = SyncStatus.UPLOADED,
+                            remoteFileRef = SyncPolicy.resolveRemoteFileRef(
+                                existingRef = photo.remoteFileRef,
+                                incomingRef = remoteRef
+                            ),
+                            updatedAt = now
                         )
-                    }
+                    )
+                    LinkedEntityUpdateOutcome.UPDATED
                 } else {
-                    followUpPhotoDao.updateUploadStatus(entityId, newStatus, now)
+                    val rows = followUpPhotoDao.updateUploadStatus(entityId, newStatus, now)
+                    val exists = if (rows == 0) followUpPhotoDao.getPhotoByIdOnce(entityId) != null else true
+                    SyncPolicy.classifyMediaStatusUpdateResult(
+                        affectedRows = rows,
+                        recordExistsAfterAttempt = exists
+                    )
                 }
             }
-            "REVIEW_REQUEST" -> reviewRequestDao.updateSyncStatus(entityId, newStatus, now)
+            "REVIEW_REQUEST" -> {
+                if (reviewRequestDao.getRequestByIdOnce(entityId) == null) {
+                    LinkedEntityUpdateOutcome.MISSING
+                } else {
+                    reviewRequestDao.updateSyncStatus(entityId, newStatus, now)
+                    LinkedEntityUpdateOutcome.UPDATED
+                }
+            }
             "REVIEW_REQUEST_RESPONSE" -> {
+                val request = reviewRequestDao.getRequestByIdOnce(entityId)
+                    ?: return LinkedEntityUpdateOutcome.MISSING
                 if (newStatus == SyncStatus.UPLOADED) {
-                    reviewRequestDao.getRequestByIdOnce(entityId)?.let { request ->
-                        reviewRequestDao.updateRequest(
-                            request.copy(
-                                status = ReviewRequestStatus.SENT_TO_EXPERT,
-                                syncStatus = SyncStatus.UPLOADED,
-                                updatedAt = now
-                            )
+                    reviewRequestDao.updateRequest(
+                        request.copy(
+                            status = ReviewRequestStatus.SENT_TO_EXPERT,
+                            syncStatus = SyncStatus.UPLOADED,
+                            updatedAt = now
                         )
-                    }
+                    )
                 } else {
                     reviewRequestDao.updateSyncStatus(entityId, newStatus, now)
                 }
+                LinkedEntityUpdateOutcome.UPDATED
             }
+            else -> LinkedEntityUpdateOutcome.MISSING
         }
     }
 

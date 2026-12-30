@@ -129,6 +129,13 @@ interface VisitPhotoDao {
     @Update
     suspend fun updatePhoto(photo: VisitPhotoEntity)
 
-    @Query("UPDATE visit_photos SET upload_status = :status, updated_at = :updatedAt WHERE photo_id = :photoId")
-    suspend fun updateUploadStatus(photoId: String, status: SyncStatus, updatedAt: Long)
+    @Query(
+        """
+        UPDATE visit_photos
+        SET upload_status = :status, updated_at = :updatedAt
+        WHERE photo_id = :photoId
+          AND NOT (upload_status = 'UPLOADED' AND remote_file_ref IS NOT NULL AND TRIM(remote_file_ref) != '')
+        """
+    )
+    suspend fun updateUploadStatus(photoId: String, status: SyncStatus, updatedAt: Long): Int
 }

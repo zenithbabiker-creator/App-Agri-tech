@@ -96,6 +96,13 @@ interface AttachmentDao {
     @Update
     suspend fun updateAttachment(attachment: AttachmentEntity)
 
-    @Query("UPDATE attachments SET upload_status = :status, updated_at = :updatedAt WHERE attachment_id = :attachmentId")
-    suspend fun updateUploadStatus(attachmentId: String, status: SyncStatus, updatedAt: Long)
+    @Query(
+        """
+        UPDATE attachments
+        SET upload_status = :status, updated_at = :updatedAt
+        WHERE attachment_id = :attachmentId
+          AND NOT (upload_status = 'UPLOADED' AND remote_file_ref IS NOT NULL AND TRIM(remote_file_ref) != '')
+        """
+    )
+    suspend fun updateUploadStatus(attachmentId: String, status: SyncStatus, updatedAt: Long): Int
 }

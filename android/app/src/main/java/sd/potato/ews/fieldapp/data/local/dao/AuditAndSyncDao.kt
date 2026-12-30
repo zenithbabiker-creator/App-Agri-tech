@@ -74,12 +74,29 @@ interface SyncQueueDao {
     @Query(
         """
         SELECT * FROM sync_queue
-        WHERE sync_status IN ('PENDING_UPLOAD', 'FAILED')
+        WHERE sync_status = 'PENDING_UPLOAD'
+           OR (sync_status = 'FAILED' AND retry_count < :maxRetries)
         ORDER BY created_at ASC
         LIMIT :limit
         """
     )
-    suspend fun getActionableItemsOnce(limit: Int = 50): List<SyncQueueEntity>
+    suspend fun getActionableItemsOnce(limit: Int, maxRetries: Int): List<SyncQueueEntity>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM sync_queue
+        WHERE sync_status = 'FAILED' AND retry_count >= :maxRetries
+        """
+    )
+    fun observePermanentlyFailedCount(maxRetries: Int): Flow<Int>
+
+    @Query(
+        """
+        SELECT * FROM sync_queue
+        WHERE sync_status = 'FAILED' AND retry_count < :maxRetries
+        """
+    )
+    suspend fun getRetryableFailedItemsOnce(maxRetries: Int): List<SyncQueueEntity>
 
     @Query("SELECT * FROM sync_queue WHERE sync_status = 'FAILED'")
     suspend fun getFailedItemsOnce(): List<SyncQueueEntity>
@@ -109,10 +126,16 @@ interface SyncQueueDao {
             retry_count = 0,
             last_error = NULL,
             updated_at = :updatedAt
-        WHERE queue_id = :queueId AND sync_status IN ('FAILED', 'CONFLICT')
+        WHERE queue_id = :queueId
+          AND sync_status = 'FAILED'
+          AND retry_count < :maxRetries
         """
     )
-    suspend fun resetItemForManualRetry(queueId: String, updatedAt: Long)
+    suspend fun resetRetryableItemForManualRetry(
+        queueId: String,
+        maxRetries: Int,
+        updatedAt: Long
+    ): Int
 
     @Query(
         """
@@ -121,8 +144,20 @@ interface SyncQueueDao {
             retry_count = 0,
             last_error = NULL,
             updated_at = :updatedAt
-        WHERE sync_status = 'FAILED'
+        WHERE queue_id = :queueId AND sync_status IN ('FAILED', 'CONFLICT')
         """
     )
-    suspend fun resetAllFailedForRetry(updatedAt: Long)
+    suspend fun resetConfirmedItemForManualRetry(queueId: String, updatedAt: Long): Int
+
+    @Query(
+        """
+        UPDATE sync_queue
+        SET sync_status = 'PENDING_UPLOAD',
+            retry_count = 0,
+            last_error = NULL,
+            updated_at = :updatedAt
+        WHERE sync_status = 'FAILED' AND retry_count < :maxRetries
+        """
+    )
+    suspend fun resetRetryableFailedForRetry(maxRetries: Int, updatedAt: Long): Int
 }

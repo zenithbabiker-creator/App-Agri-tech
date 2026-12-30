@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sd.potato.ews.fieldapp.FieldAppApplication
+import sd.potato.ews.fieldapp.domain.model.SyncPolicy
 import java.util.concurrent.TimeUnit
 
 /**
@@ -39,7 +40,10 @@ class SyncWorker(
             return Result.success()
         }
 
-        return if (report.failedCount > 0 && runAttemptCount < 3) {
+        return if (
+            SyncPolicy.shouldScheduleAutoRetry(report.failedCount, report.permanentFailedCount) &&
+            runAttemptCount < 3
+        ) {
             Result.retry()
         } else {
             Result.success()
