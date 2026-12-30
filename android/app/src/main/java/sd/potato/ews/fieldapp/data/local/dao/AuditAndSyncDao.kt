@@ -101,6 +101,10 @@ interface SyncQueueDao {
     @Query("SELECT * FROM sync_queue WHERE sync_status = 'FAILED'")
     suspend fun getFailedItemsOnce(): List<SyncQueueEntity>
 
+    /**
+     * Unconditional status update retained only for signature compatibility;
+     * active sync transitions must use [claimQueueItemForUpload] or [finalizeUploadingQueueItem].
+     */
     @Query(
         """
         UPDATE sync_queue
@@ -118,6 +122,50 @@ interface SyncQueueDao {
         lastError: String?,
         updatedAt: Long
     )
+
+    @Query(
+        """
+        UPDATE sync_queue
+        SET sync_status = 'UPLOADING',
+            last_error = NULL,
+            updated_at = :updatedAt
+        WHERE queue_id = :queueId
+          AND sync_status = :expectedStatus
+          AND retry_count = :expectedRetryCount
+          AND (
+              sync_status = 'PENDING_UPLOAD'
+              OR (sync_status = 'FAILED' AND retry_count < :maxRetries)
+          )
+        """
+    )
+    suspend fun claimQueueItemForUpload(
+        queueId: String,
+        expectedStatus: SyncStatus,
+        expectedRetryCount: Int,
+        maxRetries: Int,
+        updatedAt: Long
+    ): Int
+
+    @Query(
+        """
+        UPDATE sync_queue
+        SET sync_status = :newStatus,
+            retry_count = :newRetryCount,
+            last_error = :lastError,
+            updated_at = :updatedAt
+        WHERE queue_id = :queueId
+          AND sync_status = 'UPLOADING'
+          AND retry_count = :expectedRetryCount
+        """
+    )
+    suspend fun finalizeUploadingQueueItem(
+        queueId: String,
+        expectedRetryCount: Int,
+        newStatus: SyncStatus,
+        newRetryCount: Int,
+        lastError: String?,
+        updatedAt: Long
+    ): Int
 
     @Query(
         """

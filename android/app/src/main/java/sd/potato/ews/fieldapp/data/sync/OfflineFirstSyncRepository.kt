@@ -217,6 +217,7 @@ class OfflineFirstSyncRepository(
         var permanentFailed = 0
         var conflicts = 0
         var skipped = 0
+        var concurrentlyChanged = 0
         var linkedCounts = LinkedEntityUpdateCounts()
 
         val actionable = syncQueueDao.getActionableItemsOnce(
@@ -230,56 +231,68 @@ class OfflineFirstSyncRepository(
             }
 
             val now = System.currentTimeMillis()
-            syncQueueDao.updateQueueItemStatus(
+            val claimedRows = syncQueueDao.claimQueueItemForUpload(
                 queueId = item.queueId,
-                status = SyncStatus.UPLOADING,
-                retryCount = item.retryCount,
-                lastError = null,
+                expectedStatus = item.syncStatus,
+                expectedRetryCount = item.retryCount,
+                maxRetries = SyncPolicy.MAX_AUTO_RETRIES,
                 updatedAt = now
             )
+            if (claimedRows != 1) {
+                concurrentlyChanged++
+                skipped++
+                continue
+            }
 
             val outcome = processQueueItem(baseUrl, installationId, item, now)
             when (outcome) {
                 is SyncHttpOutcome.Success -> {
-                    succeeded++
                     val finished = System.currentTimeMillis()
-                    database.withTransaction {
-                        syncQueueDao.updateQueueItemStatus(
+                    val linkedOutcome = database.withTransaction {
+                        val updatedRows = syncQueueDao.finalizeUploadingQueueItem(
                             queueId = item.queueId,
-                            status = SyncStatus.UPLOADED,
-                            retryCount = item.retryCount,
+                            expectedRetryCount = item.retryCount,
+                            newStatus = SyncStatus.UPLOADED,
+                            newRetryCount = item.retryCount,
                             lastError = null,
                             updatedAt = finished
                         )
-                        val linkedOutcome = updateLinkedEntitySyncStatus(
+                        if (updatedRows != 1) return@withTransaction null
+                        updateLinkedEntitySyncStatus(
                             entityType = item.entityType,
                             entityId = item.entityId,
                             newStatus = SyncStatus.UPLOADED,
                             remoteRef = outcome.remoteRef,
                             now = finished
                         )
+                    }
+                    if (linkedOutcome == null) {
+                        concurrentlyChanged++
+                        skipped++
+                    } else {
+                        succeeded++
                         linkedCounts = linkedCounts.record(linkedOutcome)
                     }
                 }
                 is SyncHttpOutcome.Conflict -> {
-                    conflicts++
                     val finished = System.currentTimeMillis()
-                    database.withTransaction {
-                        syncQueueDao.updateQueueItemStatus(
+                    val linkedOutcome = database.withTransaction {
+                        val updatedRows = syncQueueDao.finalizeUploadingQueueItem(
                             queueId = item.queueId,
-                            status = SyncStatus.CONFLICT,
-                            retryCount = item.retryCount,
+                            expectedRetryCount = item.retryCount,
+                            newStatus = SyncStatus.CONFLICT,
+                            newRetryCount = item.retryCount,
                             lastError = outcome.arabicMessage,
                             updatedAt = finished
                         )
-                        val linkedOutcome = updateLinkedEntitySyncStatus(
+                        if (updatedRows != 1) return@withTransaction null
+                        val outcomeForLinked = updateLinkedEntitySyncStatus(
                             entityType = item.entityType,
                             entityId = item.entityId,
                             newStatus = SyncStatus.CONFLICT,
                             remoteRef = null,
                             now = finished
                         )
-                        linkedCounts = linkedCounts.record(linkedOutcome)
                         auditLogDao.insertAuditLog(
                             AuditLogEntity(
                                 auditId = UuidGenerator.generateUuidV7(),
@@ -295,48 +308,70 @@ class OfflineFirstSyncRepository(
                                 createdAt = finished
                             )
                         )
+                        outcomeForLinked
+                    }
+                    if (linkedOutcome == null) {
+                        concurrentlyChanged++
+                        skipped++
+                    } else {
+                        conflicts++
+                        linkedCounts = linkedCounts.record(linkedOutcome)
                     }
                 }
                 is SyncHttpOutcome.RetryableError -> {
-                    failed++
                     val finished = System.currentTimeMillis()
-                    database.withTransaction {
-                        syncQueueDao.updateQueueItemStatus(
+                    val linkedOutcome = database.withTransaction {
+                        val updatedRows = syncQueueDao.finalizeUploadingQueueItem(
                             queueId = item.queueId,
-                            status = SyncStatus.FAILED,
-                            retryCount = item.retryCount + 1,
+                            expectedRetryCount = item.retryCount,
+                            newStatus = SyncStatus.FAILED,
+                            newRetryCount = item.retryCount + 1,
                             lastError = outcome.arabicMessage,
                             updatedAt = finished
                         )
-                        val linkedOutcome = updateLinkedEntitySyncStatus(
+                        if (updatedRows != 1) return@withTransaction null
+                        updateLinkedEntitySyncStatus(
                             entityType = item.entityType,
                             entityId = item.entityId,
                             newStatus = SyncStatus.FAILED,
                             remoteRef = null,
                             now = finished
                         )
+                    }
+                    if (linkedOutcome == null) {
+                        concurrentlyChanged++
+                        skipped++
+                    } else {
+                        failed++
                         linkedCounts = linkedCounts.record(linkedOutcome)
                     }
                 }
                 is SyncHttpOutcome.PermanentError -> {
-                    failed++
-                    permanentFailed++
                     val finished = System.currentTimeMillis()
-                    database.withTransaction {
-                        syncQueueDao.updateQueueItemStatus(
+                    val linkedOutcome = database.withTransaction {
+                        val updatedRows = syncQueueDao.finalizeUploadingQueueItem(
                             queueId = item.queueId,
-                            status = SyncStatus.FAILED,
-                            retryCount = SyncPolicy.MAX_AUTO_RETRIES,
+                            expectedRetryCount = item.retryCount,
+                            newStatus = SyncStatus.FAILED,
+                            newRetryCount = SyncPolicy.MAX_AUTO_RETRIES,
                             lastError = outcome.arabicMessage,
                             updatedAt = finished
                         )
-                        val linkedOutcome = updateLinkedEntitySyncStatus(
+                        if (updatedRows != 1) return@withTransaction null
+                        updateLinkedEntitySyncStatus(
                             entityType = item.entityType,
                             entityId = item.entityId,
                             newStatus = SyncStatus.FAILED,
                             remoteRef = null,
                             now = finished
                         )
+                    }
+                    if (linkedOutcome == null) {
+                        concurrentlyChanged++
+                        skipped++
+                    } else {
+                        failed++
+                        permanentFailed++
                         linkedCounts = linkedCounts.record(linkedOutcome)
                     }
                 }
@@ -403,6 +438,9 @@ class OfflineFirstSyncRepository(
             }
             if (linkedCounts.missingCount > 0) {
                 append("، لم يُعثر على ${linkedCounts.missingCount} سجل مرتبط محلياً")
+            }
+            if (concurrentlyChanged > 0) {
+                append("، وتُخطّي $concurrentlyChanged عنصر لتغيّر حالته أثناء المزامنة")
             }
             if (pullResult.isFailure) {
                 append(" — تعذر جلب تحديثات الخبير حالياً")

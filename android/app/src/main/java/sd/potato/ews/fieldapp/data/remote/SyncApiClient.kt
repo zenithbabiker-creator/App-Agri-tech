@@ -5,6 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import sd.potato.ews.fieldapp.domain.model.SyncHttpOutcome
 import sd.potato.ews.fieldapp.domain.model.SyncPolicy
+import sd.potato.ews.fieldapp.domain.model.runCatchingPreservingCancellation
 import java.io.File
 import java.io.FileInputStream
 import java.net.HttpURLConnection
@@ -144,7 +145,7 @@ class HttpSyncApiClient(
         val cleanBase = baseUrl.trim().trimEnd('/')
         val endpoint = "$cleanBase/api/v1/field/sync/push"
 
-        return runCatching {
+        return runCatchingPreservingCancellation {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = connectTimeoutMs
@@ -207,7 +208,7 @@ class HttpSyncApiClient(
         val cleanBase = baseUrl.trim().trimEnd('/')
         val endpoint = "$cleanBase/api/v1/field/media/upload"
 
-        return runCatching {
+        return runCatchingPreservingCancellation {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = connectTimeoutMs
@@ -257,7 +258,7 @@ class HttpSyncApiClient(
         baseUrl: String,
         installationId: String,
         sinceEpochMs: Long?
-    ): Result<ServerPullResponseDto> = runCatching {
+    ): Result<ServerPullResponseDto> = runCatchingPreservingCancellation {
         val urlErr = SyncPolicy.validateServerBaseUrl(baseUrl)
         require(urlErr == null) { urlErr ?: "رابط الخادم غير صالح" }
 

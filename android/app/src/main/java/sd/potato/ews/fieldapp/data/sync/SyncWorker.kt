@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sd.potato.ews.fieldapp.FieldAppApplication
 import sd.potato.ews.fieldapp.domain.model.SyncPolicy
+import sd.potato.ews.fieldapp.domain.model.runCatchingPreservingCancellation
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,7 +28,7 @@ class SyncWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? FieldAppApplication ?: return Result.failure()
-        val report = runCatching {
+        val report = runCatchingPreservingCancellation {
             withContext(Dispatchers.IO) {
                 app.container.syncRepository.runSyncOnce()
             }
